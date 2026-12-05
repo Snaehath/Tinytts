@@ -1,122 +1,114 @@
-# TinyTTS: Lightweight Flow-Matching Text-to-Speech
+# TinyTTS
 
-**TinyTTS** is an ultra-fast, lightweight (~21M parameter) non-autoregressive Text-to-Speech system built with PyTorch and designed for real-time speech generation on consumer GPUs.
+A small (~18M parameter) English text-to-speech model that **trains and runs on a 4 GB GPU**
+(developed on an RTX 3050 Laptop). Single neutral female voice (LJSpeech).
 
-It couples a compact Transformer Text Encoder with a Multi-Scale Temporal Conditioning Adapter, Monotonic Alignment Search (MAS), Conditional Flow Matching (CFM) with sinusoidal time embeddings, and a pre-trained Vocos neural vocoder.
-
----
-
-## Sample Audio
-
-A sample generated audio file is included directly in the root of the repository:
-- **`sample.wav`**: Generated from the text *"The quick brown fox jumps over the lazy dog."* using the **TinyTTS-20-A2.1** checkpoint at 8 Flow Matching integration steps (22,050 Hz).
-
----
-
-## Performance & Benchmarks (TinyTTS-20-A2.1)
-
-Evaluated on **100 held-out sentences** from the LJSpeech evaluation set on a consumer **NVIDIA RTX 3050 (4GB VRAM)**:
-
-| Metric | Value | Description |
-| :--- | :---: | :--- |
-| **Total Parameters** | **21.08 M** | Compact non-autoregressive flow model |
-| **Real-Time Factor (RTF)** | **0.043** | Synthesizes 1s of audio in ~43ms (23x faster than real-time) |
-| **Inference Latency (P50)** | **94.1 ms** | High-speed response time for interactive use |
-| **Flow Matching Steps** | **8 steps** | Fast Euler ODE integration |
-| **Pitch Correlation ($r_{\text{F0}}$)** | **0.631** | Pearson correlation with ground-truth pitch contour |
-| **Word Error Rate (WER)** | **50.2%** | Measured via pretrained Wav2Vec2-Large-960h ASR |
-| **Character Error Rate (CER)** | **24.1%** | Character-level phoneme transcription accuracy |
-| **VRAM Consumption** | **< 1.2 GB** | Fits comfortably on 4GB consumer GPUs |
-
----
-
-## Dataset & License
-
-### Dataset Used
-- **Dataset**: [LJSpeech-1.1](https://keithito.com/LJ-Speech-Dataset/)
-- **Speaker**: Single female speaker (Linda Johnson)
-- **Audio Duration**: ~24 hours of 22,050 Hz 16-bit PCM WAV audio across 13,100 passages read from 7 non-fiction books.
-- **Phoneme Representation**: ARPAbet phonemes with blank interspersing for monotonic alignment.
-
-### Dataset License
-- **License**: **Public Domain (CC0 1.0 Universal)**
-- The LJSpeech dataset is in the public domain in the USA. It is free for both academic and commercial use without attribution requirements.
-
----
-
-## Setup & Installation
-
-### 1. Prerequisites
-- Python 3.9+
-- NVIDIA GPU with CUDA recommended (also supports CPU inference)
-
-### 2. Clone the Repository
-```bash
-git clone https://github.com/Snaehath/Tinytts.git
-cd Tinytts
+```
+text ─► normalise ─► g2p (ARPAbet) ─► Transformer encoder ─► durations ─► length regulation
+     ─► multi-scale conv adapter ─► flow-matching mel decoder (10 Euler steps) ─► Vocos vocoder ─► 22.05 kHz audio
 ```
 
-### 3. Install Dependencies
+## Results
+
+Held-out benchmark: 100 LJSpeech sentences never seen in training (`data/eval_manifest_100.json`),
+transcribed with wav2vec2-base-960h. Corpus word error rate; lower is better.
+
+| System | WER |
+|---|---|
+| Real recordings | RESULTS_GT |
+| TinyTTS v1 (this repo, 10 steps) | RESULTS_V1 |
+| Old v0.2.1 (A2.1) checkpoint | 48.5% |
+
+Speed: RESULTS_RTF real-time factor on the RTX 3050 Laptop GPU. Training peak VRAM: 1.7 GB.
+
+## Install
+
 ```bash
 pip install -r requirements.txt
 pip install -e .
 ```
 
-> **Model Checkpoint**: No Git LFS needed. The checkpoint (`tinytts_20_a2_1_best.pt`) is hosted on [GitHub Releases](https://github.com/Snaehath/Tinytts/releases/tag/v0.2.1). When you run `tinytts.synthesize()`, it will automatically download the checkpoint on first run. You can also manually download it into the `checkpoints/` directory if preferred.
+The vocoder weights (`BSC-LT/vocos-mel-22khz`) download from Hugging Face on first use.
+Put the model at `checkpoints/tinytts.pt` (or pass a path).
 
----
-
-## How to Use
-
-### Quickstart (Python API)
-Synthesize speech with two lines of code:
+## Use
 
 ```python
 import tinytts
 
-# Generate speech and save to WAV
-tinytts.synthesize(
-    text="The quick brown fox jumps over the lazy dog.",
-    output_path="output.wav"
-)
+tts = tinytts.load_model()                     # loads checkpoints/tinytts.pt
+wav, sr = tts("Hello! This is TinyTTS.")       # wav: 1-D float tensor
+tts.save("The quick brown fox. [pause] [slow] Jumps over the lazy dog.", "fox.wav")
 ```
 
-### Advanced Usage & Expressive Controls
-
-```python
-from tinytts import load_model, synthesize
-
-# Pre-load model once for low-latency batch generation
-model = load_model("checkpoints/tinytts_20_a2_1_best.pt", device="cuda")
-
-# Expressive text synthesis with tag parsing and speed adjustment
-wav, sr = synthesize(
-    text="[whisper] Artificial intelligence is changing the way we work.",
-    output_path="outputs/ai_whisper.wav",
-    model=model,
-    flow_steps=8,       # 8 Euler steps for quality; 6 for ultra-low latency
-    temperature=0.8,    # Sampling temperature
-    pace_factor=1.0,    # 1.0 = normal, 0.8 = fast, 1.2 = slow
-)
+```bash
+python speak.py "Hello, this is TinyTTS." -o hello.wav --play
+python speak.py            # interactive
 ```
 
----
+Options: `steps` (ODE steps, default 10), `temperature` (noise scale, default 0.667; lower =
+steadier/flatter), `pace` (>1 slower), `seed`.
 
-## Model Checkpoint & Release Download
-- **Release Version**: `v0.2.1`
-- **File**: `tinytts_20_a2_1_best.pt` (~137 MB)
-- **Download**: Directly attach or download from [GitHub Releases](https://github.com/Snaehath/Tinytts/releases/tag/v0.2.1).
-- **Auto-Download**: If the checkpoint is not found locally at `checkpoints/tinytts_20_a2_1_best.pt`, `tinytts.load_model()` / `tinytts.synthesize()` will automatically download it on first use.
+Inline tags that work: `[pause]`, `[short pause]`, `[long pause]`, `[pause=0.8]`, `[slow]`,
+`[fast]`, `[pace=1.2]`. Other tags (e.g. `[whisper]`) are removed and reported: the model only
+knows one neutral reading voice.
 
----
+## Train your own
 
-## Modelfile
+```bash
+# 1. LJSpeech-1.1 into data/LJSpeech-1.1, then (≈10 min, 12 CPU workers):
+python scripts/prepare_data.py
+# 2. Train (resumable: rerun the same command after stopping). ~2.8 it/s on an RTX 3050 Laptop.
+python scripts/train.py --run outputs/run1 --max_steps 80000
+# 3. Benchmark
+python scripts/evaluate.py --checkpoint outputs/run1/tinytts.pt
+cp outputs/run1/tinytts.pt checkpoints/tinytts.pt
+```
 
-A standardized `Modelfile` is provided at the repository root detailing model hyperparameters, vocoder specifications, tag schemas, and benchmark statistics.
+`--max_frames` (default 9000 padded mel frames per batch) is the VRAM knob: 9000 ≈ 1.7 GB.
+Training uses bf16 autocast, EMA weights and a frame-bounded length-bucketed sampler.
+`outputs/<run>/tinytts.pt` is the fp16 EMA release file (~36 MB); `last.pt` holds optimizer state.
 
----
+Tests: `pytest tests`.
+
+## Layout
+
+```
+tinytts/
+  config.py        audio / model / training settings
+  audio.py         audio I/O and the Vocos-matched log-mel front end
+  text/            normaliser, tags, phoneme tokenizer (fixed vocabulary)
+  model/           encoder, MAS (numba), duration predictor, adapter, flow decoder, TinyTTS
+  vocoder.py       Vocos wrapper (kept outside the model / checkpoint)
+  data.py          cached dataset + frame-bucket sampler
+  synthesizer.py   load_model / synthesize / Synthesizer
+scripts/           prepare_data.py, train.py, evaluate.py
+speak.py           command-line interface
+```
+
+## Limitations
+
+- English only, one speaker, one neutral style; no emotion or whisper control.
+- Pronunciation of rare names and abbreviations depends on g2p_en and the normaliser.
+- Long inputs are split into sentences (and long sentences at commas) and joined with short gaps.
+
+## What changed from v0.2.x
+
+v1 is a rewrite after an audit. Old checkpoints are incompatible. The main bugs fixed:
+
+1. **Wrong mel definition for the vocoder.** Mels used unnormalised filters, but Vocos expects
+   Slaney-normalised filters: every band was 3.6–5.7 nats off. Copy-synthesis WER of *real*
+   recordings went from 3.2% to 12.6% through this alone, and correcting just this for the old
+   checkpoint dropped its WER from 48.5% to 32.1%.
+2. Flow-matching time embedding was almost constant over t∈[0,1] (no ×1000 scale).
+3. GroupNorm statistics and convolutions included padded frames, so training ≠ inference.
+4. Mel targets were not normalised; MAS likelihood ran in fp16 with a learned σ.
+5. Mels were truncated at 800 frames without truncating the text (forced bad alignments).
+6. `<pause>` went through g2p as letters; `[slow]`/`[fast]` were parsed but ignored;
+   benchmark sentences used a hard-coded phoneme table.
+7. Shipped checkpoint no longer loaded with the working-tree code; checkpoints contained the
+   vocoder weights (137 MB); MAS was a per-frame Python loop on GPU.
 
 ## License
 
-- **Code**: [Apache License 2.0](LICENSE) / MIT
-- **Dataset**: [LJSpeech-1.1](https://keithito.com/LJ-Speech-Dataset/) (Public Domain / CC0 1.0)
+Code: MIT. Data: LJSpeech-1.1 (public domain).

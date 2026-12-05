@@ -1,19 +1,7 @@
-"""Text processing, normalization, markup tag parsing, and tokenization."""
+"""Text front end: normalisation, control tags, phoneme tokenisation."""
 
 from tinytts.text.normalizer import clean_text
-from tinytts.text.symbols import ID_TO_SYMBOL, SYMBOL_TO_ID, VOCAB, VOCAB_SIZE
-from tinytts.text.tags import ParsedUtterance, TagClass, TagEvent, parse_tags
-from tinytts.text.tokenizer import CharacterTokenizer
+from tinytts.text.tags import ParsedText, Pause, Segment, parse_tags
+from tinytts.text.tokenizer import VOCAB, PhonemeTokenizer
 
-__all__ = [
-    "clean_text",
-    "CharacterTokenizer",
-    "parse_tags",
-    "ParsedUtterance",
-    "TagEvent",
-    "TagClass",
-    "VOCAB",
-    "VOCAB_SIZE",
-    "SYMBOL_TO_ID",
-    "ID_TO_SYMBOL",
-]
+__all__ = ["clean_text", "parse_tags", "ParsedText", "Pause", "Segment", "PhonemeTokenizer", "VOCAB"]

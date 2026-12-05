@@ -1,7 +1,7 @@
-"""TinyTTS: Expressive, Controllable, Lightweight Speech Synthesis for Consumer GPUs."""
+"""TinyTTS: a small flow-matching text-to-speech model for consumer GPUs."""
 
-__version__ = "0.2.1"
+__version__ = "1.0.0"
 
-from tinytts.synthesizer import load_model, synthesize
+from tinytts.synthesizer import Synthesizer, load_model, synthesize
 
-__all__ = ["load_model", "synthesize"]
+__all__ = ["Synthesizer", "load_model", "synthesize"]

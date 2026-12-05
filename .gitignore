@@ -1,47 +1,25 @@
-# Byte-compiled / optimized / DLL files
+# Python
 __pycache__/
 *.py[cod]
-*$py.class
-
-# Testing & Coverage
 .pytest_cache/
-.coverage
-htmlcov/
-
-# Virtual Environments
-.venv/
-venv/
-ENV/
-env/
-
-# Packaging / Distribution
+*.egg-info/
 build/
 dist/
-*.egg-info/
+.venv/
+venv/
 
-# Exclude non-essential directories as requested
-tests/
-scripts/
-docs/
-web/
+# Local data, training runs and weights (weights are published as GitHub release assets)
+/data/
+/outputs/
+/checkpoints/
+/archive/
 
-# Datasets & raw data archives
-data/
-
-# Output directory (training logs, auxiliary dumps, intermediate checkpoints)
-outputs/
-
-# Checkpoints directory (model weights distributed via GitHub Releases)
-checkpoints/
-
-# Audio files: ignore all except the single demo sample
+# Audio: ignore everything except the demo sample
 *.wav
 !sample.wav
 
-# Miscellaneous
+# Misc
 package-lock.json
-
-# OS & IDE metadata
 .DS_Store
 Thumbs.db
 .idea/

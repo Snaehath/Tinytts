@@ -1,125 +1,122 @@
-"""High-level synthesis API for TinyTTS."""
+"""High-level inference API.
 
+    import tinytts
+    tts = tinytts.load_model()                      # checkpoints/tinytts.pt
+    wav, sr = tts("Hello there. [pause] [slow] This part is slower.")
+    tinytts.synthesize("Hello!", "hello.wav")       # one-shot helper
+"""
+
+import re
 from pathlib import Path
-from typing import Optional, Tuple, Union
-import soundfile as sf
+from typing import List, Optional, Tuple, Union
+
 import torch
 
-from tinytts.config import AudioConfig, ModelConfig, TinyTTSConfig
-from tinytts.model.tinytts import TinyTTSA0
-from tinytts.text.phoneme_tokenizer import PhonemeTokenizer
+from tinytts.audio import save_audio
+from tinytts.config import TinyTTSConfig
+from tinytts.model import TinyTTS
+from tinytts.text import Pause, PhonemeTokenizer, clean_text, parse_tags
+from tinytts.vocoder import Vocoder
+
+DEFAULT_CHECKPOINT = Path(__file__).resolve().parent.parent / "checkpoints" / "tinytts.pt"
+SENTENCE_GAP_S = 0.15
+MAX_WORDS_PER_CHUNK = 35  # the model was trained on clips of <= ~11 s
 
 
-RELEASE_CHECKPOINT_URL = "https://github.com/Snaehath/Tinytts/releases/download/v0.2.1/tinytts_20_a2_1_best.pt"
+def split_sentences(text: str) -> List[str]:
+    """Split into sentences, then split very long sentences at commas, so every chunk
+    stays within the utterance lengths seen in training."""
+    chunks = []
+    for sent in re.split(r"(?<=[.!?])\s+", text.strip()):
+        words = sent.split()
+        if len(words) <= MAX_WORDS_PER_CHUNK:
+            if sent:
+                chunks.append(sent)
+            continue
+        cur: List[str] = []
+        for w in words:
+            cur.append(w)
+            if (len(cur) >= 12 and w.endswith(",")) or len(cur) >= MAX_WORDS_PER_CHUNK:
+                chunks.append(" ".join(cur))
+                cur = []
+        if cur:
+            chunks.append(" ".join(cur))
+    return chunks
 
 
-def load_model(
-    checkpoint_path: Union[str, Path] = "checkpoints/tinytts_20_a2_1_best.pt",
-    device: Optional[Union[str, torch.device]] = None,
-) -> TinyTTSA0:
-    """Load TinyTTS-20-A2.1 model from checkpoint (auto-downloads from GitHub Release if missing)."""
-    if device is None:
-        device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    elif isinstance(device, str):
-        device = torch.device(device)
+class Synthesizer:
+    def __init__(self, checkpoint: Union[str, Path, None] = None, device: Union[str, torch.device, None] = None):
+        path = Path(checkpoint) if checkpoint else DEFAULT_CHECKPOINT
+        if not path.exists():
+            raise FileNotFoundError(
+                f"No TinyTTS checkpoint at {path}. Train one with scripts/train.py "
+                "(it writes <run>/tinytts.pt) and copy it to checkpoints/tinytts.pt, or pass checkpoint=...")
+        self.device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
+        ckpt = torch.load(path, map_location="cpu", weights_only=False)
+        if "config" not in ckpt or "model" not in ckpt:
+            raise ValueError(f"{path} is not a TinyTTS v1 checkpoint (old A2.x checkpoints are incompatible).")
+        self.config = TinyTTSConfig.from_dict(ckpt["config"])
+        self.model = TinyTTS(self.config.model)
+        self.model.load_state_dict({k: v.float() if v.is_floating_point() else v for k, v in ckpt["model"].items()})
+        self.model.to(self.device).eval()
+        self.vocoder = Vocoder().to(self.device)
+        self.tokenizer = PhonemeTokenizer()
+        self.sample_rate = self.config.audio.sample_rate
 
-    ckpt_path = Path(checkpoint_path)
-    if not ckpt_path.exists():
-        ckpt_path.parent.mkdir(parents=True, exist_ok=True)
-        print(f"[*] Checkpoint not found at {ckpt_path}. Downloading from GitHub Releases...")
-        import urllib.request
-        from tqdm import tqdm
+    @torch.inference_mode()
+    def mel(self, text: str, steps: int = 10, temperature: float = 0.667, pace: float = 1.0) -> torch.Tensor:
+        """Single chunk of plain text -> log-mel [80, T]."""
+        tokens = torch.tensor(self.tokenizer.encode(clean_text(text)), device=self.device)
+        mel, _ = self.model.synthesize(tokens, steps=steps, temperature=temperature, length_scale=pace)
+        return mel[0]
 
-        class DownloadProgressBar(tqdm):
-            def update_to(self, b=1, bsize=1, tsize=None):
-                if tsize is not None:
-                    self.total = tsize
-                self.update(b * bsize - self.n)
+    @torch.inference_mode()
+    def __call__(self, text: str, steps: int = 10, temperature: float = 0.667, pace: float = 1.0,
+                 seed: Optional[int] = None) -> Tuple[torch.Tensor, int]:
+        """Text (with optional [pause]/[slow]/[fast]/[pace=x] tags) -> (waveform [T] on CPU, sample rate).
 
-        with DownloadProgressBar(unit="B", unit_scale=True, miniters=1, desc=ckpt_path.name) as t:
-            urllib.request.urlretrieve(RELEASE_CHECKPOINT_URL, filename=str(ckpt_path), reporthook=t.update_to)
-        print(f"[✓] Checkpoint downloaded successfully to {ckpt_path}")
+        pace > 1 speaks slower, < 1 faster. temperature scales the initial noise (lower =
+        more stable, flatter). steps = ODE steps (more = slower, rarely better past ~10).
+        """
+        if seed is not None:
+            torch.manual_seed(seed)
+        parsed = parse_tags(text)
+        if parsed.ignored:
+            print(f"[tinytts] ignoring unsupported tags: {' '.join(parsed.ignored)}")
+        pieces: List[torch.Tensor] = []
+        gap = torch.zeros(int(SENTENCE_GAP_S * self.sample_rate))
+        for item in parsed.items:
+            if isinstance(item, Pause):
+                pieces.append(torch.zeros(int(item.seconds * self.sample_rate)))
+                continue
+            for chunk in split_sentences(item.text):
+                if not re.search(r"[A-Za-z0-9]", chunk):
+                    continue
+                mel = self.mel(chunk, steps, temperature, pace * item.pace)
+                if pieces:
+                    pieces.append(gap)
+                pieces.append(self.vocoder(mel.unsqueeze(0))[0].float().cpu())
+        wav = torch.cat(pieces) if pieces else torch.zeros(1)
+        peak = wav.abs().max()
+        if peak > 0.99:
+            wav = wav * (0.99 / peak)
+        return wav, self.sample_rate
 
-    # TinyTTS-20-A2.1 architecture configuration
-    config = TinyTTSConfig(
-        model=ModelConfig(
-            vocab_size=128,
-            text_hidden_dim=320,
-            text_num_layers=6,
-            text_ffn_dim=1280,
-            flow_hidden_dim=448,
-            flow_num_layers=10,
-            duration_filter_channels=256,
-            use_conditioning_adapter=True,
-            adapter_type="multiscale",
-            adapter_kernel_sizes=(3, 7, 15),
-            adapter_expansion=2,
-            adapter_num_layers=1,
-            flow_steps=8,
-        ),
-        flow_steps=8,
-    )
-
-    model = TinyTTSA0(config).to(device)
-    ckpt = torch.load(checkpoint_path, map_location=device, weights_only=False)
-    state_dict = ckpt["model_state_dict"] if "model_state_dict" in ckpt else ckpt
-    model.load_state_dict(state_dict, strict=False)
-    model.eval()
-    return model
+    def save(self, text: str, path: Union[str, Path], **kwargs) -> Path:
+        wav, sr = self(text, **kwargs)
+        save_audio(wav, path, sr)
+        return Path(path)
 
 
-def synthesize(
-    text: str,
-    output_path: Optional[Union[str, Path]] = None,
-    checkpoint_path: Union[str, Path] = "checkpoints/tinytts_20_a2_1_best.pt",
-    model: Optional[TinyTTSA0] = None,
-    device: Optional[Union[str, torch.device]] = None,
-    flow_steps: int = 8,
-    temperature: float = 0.8,
-    pace_factor: float = 1.0,
-) -> Tuple[torch.Tensor, int]:
-    """Synthesize speech waveform from text.
+def load_model(checkpoint: Union[str, Path, None] = None, device=None) -> Synthesizer:
+    return Synthesizer(checkpoint, device)
 
-    Args:
-        text: Input text string (supports plain text and expressive tags like '[whisper]').
-        output_path: Optional destination .wav path.
-        checkpoint_path: Path to .pt checkpoint if model is not pre-loaded.
-        model: Optional pre-loaded TinyTTSA0 model instance.
-        device: 'cuda' or 'cpu'.
-        flow_steps: Euler ODE steps (default: 8).
-        temperature: Sampling temperature for prior noise.
-        pace_factor: Speed multiplier (1.0 = normal, 0.8 = fast, 1.2 = slow).
 
-    Returns:
-        (waveform_tensor, sample_rate)
-    """
-    if device is None:
-        device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    elif isinstance(device, str):
-        device = torch.device(device)
-
-    if model is None:
-        model = load_model(checkpoint_path, device=device)
-
-    tokenizer = PhonemeTokenizer(add_bos_eos=True, intersperse_blanks=True)
-    tokens, _ = tokenizer.tokenize_with_tags(text)
-    tokens_tensor = tokens.unsqueeze(0).to(device)
-
-    with torch.no_grad():
-        _, wav = model.synthesize(
-            text_tokens=tokens_tensor,
-            use_duration_predictor=True,
-            num_flow_steps=flow_steps,
-            temperature=temperature,
-            pace_factor=pace_factor,
-        )
-
-    wav = wav.squeeze().cpu()
-    sr = model.config.audio.sample_rate
-
+def synthesize(text: str, output_path: Union[str, Path, None] = None, model: Optional[Synthesizer] = None,
+               checkpoint: Union[str, Path, None] = None, device=None, **kwargs) -> Tuple[torch.Tensor, int]:
+    """One-shot helper. kwargs: steps, temperature, pace, seed."""
+    model = model or load_model(checkpoint, device)
+    wav, sr = model(text, **kwargs)
     if output_path is not None:
-        out_p = Path(output_path)
-        out_p.parent.mkdir(parents=True, exist_ok=True)
-        sf.write(str(out_p), wav.numpy(), sr)
-
+        save_audio(wav, output_path, sr)
     return wav, sr

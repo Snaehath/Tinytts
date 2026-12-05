@@ -1,105 +1,55 @@
-"""Character tokenizer for TinyTTS.
+"""ARPAbet phoneme tokenizer (g2p_en) with blank interspersing.
 
-Converts normalized text and special markup events into discrete token IDs,
-supporting blank interspersing for monotonic alignment and control vector extraction.
+The vocabulary is fixed in code so a checkpoint never depends on files under data/.
 """
 
-from typing import List, Optional, Tuple
-import torch
+from typing import List
 
-from tinytts.text.normalizer import clean_text
-from tinytts.text.symbols import (
-    BLANK,
-    BOS,
-    EOS,
-    ID_TO_SYMBOL,
-    PAD,
-    PAUSE,
-    SPECIAL_TOKENS,
-    SYMBOL_TO_ID,
-    UNK,
-    VOCAB_SIZE,
-)
-from tinytts.text.tags import ParsedUtterance, parse_tags
+PAD, BOS, EOS, UNK, BLANK = "<pad>", "<bos>", "<eos>", "<unk>", "<blank>"
+_SPECIALS = [PAD, BOS, EOS, UNK, BLANK, "<pause>"]  # <pause> kept only to preserve ids; unused
+_PUNCT = [" ", "!", "'", ",", "-", ".", "..", "?"]
+_PHONEMES = [
+    "AA0", "AA1", "AA2", "AE0", "AE1", "AE2", "AH0", "AH1", "AH2", "AO0", "AO1", "AO2", "AW0", "AW1", "AW2",
+    "AY0", "AY1", "AY2", "B", "CH", "D", "DH", "EH0", "EH1", "EH2", "ER0", "ER1", "ER2", "EY0", "EY1", "EY2",
+    "F", "G", "HH", "IH0", "IH1", "IH2", "IY0", "IY1", "IY2", "JH", "K", "L", "M", "N", "NG", "OW0", "OW1",
+    "OW2", "OY0", "OY1", "OY2", "P", "R", "S", "SH", "T", "TH", "UH0", "UH1", "UH2", "UW0", "UW1", "UW2",
+    "V", "W", "Y", "Z", "ZH",
+]
+VOCAB: List[str] = _SPECIALS + _PUNCT + _PHONEMES
+SYMBOL_TO_ID = {s: i for i, s in enumerate(VOCAB)}
+PAD_ID, BOS_ID, EOS_ID, UNK_ID, BLANK_ID = (SYMBOL_TO_ID[s] for s in (PAD, BOS, EOS, UNK, BLANK))
 
 
-class CharacterTokenizer:
-    """Character-level tokenizer supporting special acoustic tokens and expressive tag parsing."""
+class PhonemeTokenizer:
+    """text -> phonemes (g2p_en) -> ids: <bos> _ p1 _ p2 _ ... _ <eos>."""
 
-    def __init__(self, add_bos_eos: bool = True, intersperse_blanks: bool = False):
-        self.add_bos_eos = add_bos_eos
-        self.intersperse_blanks = intersperse_blanks
-        self.vocab_size = VOCAB_SIZE
-        self.pad_id = SYMBOL_TO_ID[PAD]
-        self.bos_id = SYMBOL_TO_ID[BOS]
-        self.eos_id = SYMBOL_TO_ID[EOS]
-        self.unk_id = SYMBOL_TO_ID[UNK]
-        self.blank_id = SYMBOL_TO_ID[BLANK]
-        self.pause_id = SYMBOL_TO_ID[PAUSE]
+    vocab_size = len(VOCAB)
 
-    def encode(self, text: str) -> List[int]:
-        """Convert a clean string into a list of token IDs."""
-        tokens: List[int] = []
+    def __init__(self):
+        self._g2p = None
 
-        # Tokenize by checking special tokens first (e.g. <pause>), then individual characters
-        idx = 0
-        n = len(text)
-        while idx < n:
-            matched_special = False
-            for special in SPECIAL_TOKENS:
-                if text.startswith(special, idx):
-                    tokens.append(SYMBOL_TO_ID[special])
-                    idx += len(special)
-                    matched_special = True
-                    break
+    def __getstate__(self):  # g2p model is not picklable; re-create lazily in workers
+        return {"_g2p": None}
 
-            if not matched_special:
-                char = text[idx]
-                tokens.append(SYMBOL_TO_ID.get(char, self.unk_id))
-                idx += 1
+    def phonemize(self, text: str) -> List[str]:
+        if self._g2p is None:
+            from g2p_en import G2p
 
-        if self.intersperse_blanks:
-            tokens = self._intersperse(tokens, self.blank_id)
-
-        if self.add_bos_eos:
-            tokens = [self.bos_id] + tokens + [self.eos_id]
-
-        return tokens
-
-    def decode(self, token_ids: List[int], remove_special: bool = True) -> str:
-        """Decode token IDs back into string."""
-        chars: List[str] = []
-        for tid in token_ids:
-            symbol = ID_TO_SYMBOL.get(tid, UNK)
-            if remove_special and symbol in [PAD, BOS, EOS, BLANK]:
-                continue
-            chars.append(symbol)
-        return "".join(chars)
-
-    def tokenize_with_tags(self, raw_input: str) -> Tuple[torch.Tensor, ParsedUtterance]:
-        """End-to-end processing: tag parsing -> text normalization -> character tokenization.
-        
-        Args:
-            raw_input: Raw text with or without tags, e.g. "[whisper] Don't tell anyone."
-
-        Returns:
-            (token_tensor, parsed_utterance)
-        """
-        # Step 1: Parse expressive tags and remove them from phonation text
-        parsed = parse_tags(raw_input, insert_pause_token=True)
-
-        # Step 2: Normalize phonation text (expand numbers, clean whitespace)
-        normalized = clean_text(parsed.clean_text)
-
-        # Step 3: Encode to IDs
-        token_ids = self.encode(normalized)
-        tensor_tokens = torch.tensor(token_ids, dtype=torch.long)
-
-        return tensor_tokens, parsed
+            self._g2p = G2p()
+        return [p for p in self._g2p(text) if p.strip() or p == " "]
 
     @staticmethod
-    def _intersperse(tokens: List[int], blank_id: int) -> List[int]:
-        """Intersperses blank tokens between elements: [1, 2] -> [blank, 1, blank, 2, blank]."""
-        result = [blank_id] * (len(tokens) * 2 + 1)
-        result[1::2] = tokens
-        return result
+    def phonemes_to_ids(phonemes: List[str]) -> List[int]:
+        ids = [SYMBOL_TO_ID.get(p, UNK_ID) for p in phonemes]
+        # collapse repeated word separators that punctuation handling can produce
+        ids = [t for i, t in enumerate(ids) if not (t == SYMBOL_TO_ID[" "] and i and ids[i - 1] == t)]
+        seq = [BLANK_ID] * (2 * len(ids) + 1)
+        seq[1::2] = ids
+        return [BOS_ID] + seq + [EOS_ID]
+
+    def encode(self, text: str) -> List[int]:
+        return self.phonemes_to_ids(self.phonemize(text))
+
+    @staticmethod
+    def decode(ids: List[int]) -> str:
+        return " ".join(VOCAB[i] for i in ids if i not in (PAD_ID, BOS_ID, EOS_ID, BLANK_ID))

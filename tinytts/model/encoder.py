@@ -1,128 +1,67 @@
-"""Text Encoder for TinyTTS-A0.
-
-Transforms discrete character token sequences into rich continuous text representations
-and projects them to the Mel-frequency dimension for monotonic alignment prior matching.
-"""
+"""Transformer text encoder: phoneme ids -> hidden features and a per-token mel prior."""
 
 import math
-from typing import Optional, Tuple
+
 import torch
 import torch.nn as nn
-import torch.nn.functional as F
 
 
-class PositionalEncoding(nn.Module):
-    """Sinusoidal positional encoding."""
-
-    def __init__(self, d_model: int, max_len: int = 4096):
+class SinusoidalPositions(nn.Module):
+    def __init__(self, dim: int, max_len: int = 4096):
         super().__init__()
-        pe = torch.zeros(max_len, d_model)
-        position = torch.arange(0, max_len, dtype=torch.float).unsqueeze(1)
-        div_term = torch.exp(torch.arange(0, d_model, 2).float() * (-math.log(10000.0) / d_model))
-        pe[:, 0::2] = torch.sin(position * div_term)
-        pe[:, 1::2] = torch.cos(position * div_term)
-        self.register_buffer("pe", pe.unsqueeze(0))  # [1, max_len, d_model]
+        pos = torch.arange(max_len).unsqueeze(1)
+        div = torch.exp(torch.arange(0, dim, 2) * (-math.log(10000.0) / dim))
+        pe = torch.zeros(max_len, dim)
+        pe[:, 0::2] = torch.sin(pos * div)
+        pe[:, 1::2] = torch.cos(pos * div)
+        self.register_buffer("pe", pe, persistent=False)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        """Add positional encoding to input [B, T, d_model]."""
-        return x + self.pe[:, : x.size(1)]
+        return x + self.pe[: x.size(1)]
 
 
-class TransformerEncoderLayer(nn.Module):
-    """Pre-LayerNorm Transformer Encoder Layer with dropout and GELU."""
+class EncoderLayer(nn.Module):
+    """Pre-LN transformer layer followed by a depthwise conv for local phonetic context."""
 
-    def __init__(self, d_model: int, num_heads: int, ffn_dim: int, dropout: float = 0.1):
+    def __init__(self, dim: int, heads: int, ffn_dim: int, dropout: float):
         super().__init__()
-        self.norm1 = nn.LayerNorm(d_model)
-        self.attn = nn.MultiheadAttention(
-            embed_dim=d_model,
-            num_heads=num_heads,
-            dropout=dropout,
-            batch_first=True,
-        )
-        self.norm2 = nn.LayerNorm(d_model)
-        self.ffn = nn.Sequential(
-            nn.Linear(d_model, ffn_dim),
-            nn.GELU(),
-            nn.Dropout(dropout),
-            nn.Linear(ffn_dim, d_model),
-            nn.Dropout(dropout),
-        )
+        self.norm1 = nn.LayerNorm(dim)
+        self.attn = nn.MultiheadAttention(dim, heads, dropout=dropout, batch_first=True)
+        self.norm2 = nn.LayerNorm(dim)
+        self.ffn = nn.Sequential(nn.Linear(dim, ffn_dim), nn.GELU(), nn.Dropout(dropout), nn.Linear(ffn_dim, dim))
+        self.norm3 = nn.LayerNorm(dim)
+        self.conv = nn.Conv1d(dim, dim, kernel_size=5, padding=2, groups=dim)
+        self.drop = nn.Dropout(dropout)
 
-    def forward(self, x: torch.Tensor, key_padding_mask: Optional[torch.Tensor] = None) -> torch.Tensor:
-        # Self-attention branch
-        normed = self.norm1(x)
-        attn_out, _ = self.attn(normed, normed, normed, key_padding_mask=key_padding_mask)
-        x = x + attn_out
-
-        # FFN branch
-        x = x + self.ffn(self.norm2(x))
-        return x
+    def forward(self, x: torch.Tensor, pad_mask: torch.Tensor) -> torch.Tensor:
+        h = self.norm1(x)
+        x = x + self.drop(self.attn(h, h, h, key_padding_mask=pad_mask, need_weights=False)[0])
+        h = self.norm3(x).masked_fill(pad_mask.unsqueeze(-1), 0.0)
+        x = x + self.drop(self.conv(h.transpose(1, 2)).transpose(1, 2))
+        x = x + self.drop(self.ffn(self.norm2(x)))
+        return x.masked_fill(pad_mask.unsqueeze(-1), 0.0)
 
 
 class TextEncoder(nn.Module):
-    """Tiny Transformer Text Encoder for TinyTTS-A0 (target ~3M params)."""
-
-    def __init__(
-        self,
-        vocab_size: int = 128,
-        d_model: int = 192,
-        num_layers: int = 4,
-        num_heads: int = 4,
-        ffn_dim: int = 768,
-        mel_dim: int = 80,
-        dropout: float = 0.1,
-    ):
+    def __init__(self, vocab_size: int, dim: int, layers: int, heads: int, ffn_dim: int, dropout: float,
+                 n_mels: int):
         super().__init__()
-        self.d_model = d_model
-        self.embedding = nn.Embedding(vocab_size, d_model)
-        self.pos_encoder = PositionalEncoding(d_model)
+        self.dim = dim
+        self.embed = nn.Embedding(vocab_size, dim)
+        nn.init.normal_(self.embed.weight, 0.0, dim ** -0.5)
+        self.pos = SinusoidalPositions(dim)
+        self.layers = nn.ModuleList(EncoderLayer(dim, heads, ffn_dim, dropout) for _ in range(layers))
+        self.norm = nn.LayerNorm(dim)
+        self.proj_mu = nn.Linear(dim, n_mels)
 
-        self.layers = nn.ModuleList([
-            TransformerEncoderLayer(d_model, num_heads, ffn_dim, dropout)
-            for _ in range(num_layers)
-        ])
-        self.final_norm = nn.LayerNorm(d_model)
-
-        # Projections to mel dimension for alignment prior (Matcha / Glow-TTS style)
-        self.proj_mu = nn.Linear(d_model, mel_dim)
-        self.proj_log_sigma = nn.Linear(d_model, mel_dim)
-
-    def forward(
-        self,
-        text_tokens: torch.Tensor,
-        text_lengths: torch.Tensor,
-    ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-        """Encode text tokens.
-        
-        Args:
-            text_tokens: [B, T_text]
-            text_lengths: [B]
-
-        Returns:
-            h_text: Text representation [B, d_model, T_text]
-            mu: Prior mean [B, mel_dim, T_text]
-            log_sigma: Prior log-std [B, mel_dim, T_text]
-        """
-        B, T = text_tokens.shape
-
-        # Create padding mask (True for padded tokens)
-        idx_matrix = torch.arange(T, device=text_tokens.device).unsqueeze(0).expand(B, -1)
-        padding_mask = idx_matrix >= text_lengths.unsqueeze(1)
-
-        # Embed and add positional encoding
-        x = self.embedding(text_tokens) * math.sqrt(self.d_model)
-        x = self.pos_encoder(x)
-
-        # Transformer layers
+    def forward(self, tokens: torch.Tensor, lengths: torch.Tensor):
+        """tokens [B, T] -> h [B, dim, T], mu [B, n_mels, T], mask [B, 1, T]."""
+        pad_mask = torch.arange(tokens.size(1), device=tokens.device)[None] >= lengths[:, None]
+        x = self.pos(self.embed(tokens) * math.sqrt(self.dim))
         for layer in self.layers:
-            x = layer(x, key_padding_mask=padding_mask)
-
-        x = self.final_norm(x)  # [B, T_text, d_model]
-
-        # Project to Mel dimensions for alignment search
-        mu = self.proj_mu(x).transpose(1, 2)  # [B, mel_dim, T_text]
-        log_sigma = self.proj_log_sigma(x).transpose(1, 2)  # [B, mel_dim, T_text]
-        h_text = x.transpose(1, 2)  # [B, d_model, T_text]
-
-        return h_text, mu, log_sigma
+            x = layer(x, pad_mask)
+        x = self.norm(x)
+        mask = (~pad_mask).unsqueeze(1).to(x.dtype)
+        h = x.transpose(1, 2) * mask
+        mu = self.proj_mu(x).transpose(1, 2) * mask
+        return h, mu, mask

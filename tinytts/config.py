@@ -1,16 +1,17 @@
-"""Configuration module for TinyTTS.
+"""Configuration for TinyTTS.
 
-Centralizes audio preprocessing, model hyperparameters, training configurations,
-and directory paths for 4GB RTX 3050 GPU constraints.
+All settings are plain dataclasses so they can be stored inside checkpoints
+(as dicts) and rebuilt exactly at load time.
 """
 
-from dataclasses import dataclass, field
-from pathlib import Path
-from typing import Optional, Tuple
+from dataclasses import asdict, dataclass, field
+from typing import Any, Dict
 
 
-@dataclass(frozen=True)
+@dataclass
 class AudioConfig:
+    """Mel definition. Must match the Vocos checkpoint (BSC-LT/vocos-mel-22khz) exactly."""
+
     sample_rate: int = 22050
     n_fft: int = 1024
     win_length: int = 1024
@@ -18,100 +19,65 @@ class AudioConfig:
     n_mels: int = 80
     f_min: float = 0.0
     f_max: float = 8000.0
-    mel_norm: str = "slaney"
-    power: float = 1.0  # magnitude mel spectrogram
-    dynamic_range_compression: bool = True
-    clip_val: float = 1e-5
+    log_clip: float = 1e-5
 
 
-@dataclass(frozen=True)
-class TextConfig:
-    add_blank_token: bool = True
-    pad_token: str = "<pad>"
-    bos_token: str = "<bos>"
-    eos_token: str = "<eos>"
-    unk_token: str = "<unk>"
-    pause_token: str = "<pause>"  # Explicit acoustic pause event for Class A deterministic tags
-
-
-@dataclass(frozen=True)
+@dataclass
 class ModelConfig:
-    """Hyperparameters optimized for RTX 3050 4GB VRAM budget."""
-    vocab_size: int = 128  # updated dynamically from tokenizer
-    text_hidden_dim: int = 320
-    text_num_layers: int = 6
-    text_num_heads: int = 4
-    text_ffn_dim: int = 1280
-    
-    # Control Vector Conditioning (Architecture ready from Day 1)
-    control_dim: int = 64
-    num_emotions: int = 8      # neutral, excited, happy, sad, angry, calm, worried, sarcastic
-    num_deliveries: int = 6    # normal, whisper, shout, muttering, softly, dramatic
-    
-    # Acoustic Generator (Flow matching backbone)
-    mel_channels: int = 80
-    flow_hidden_dim: int = 320
-    flow_num_layers: int = 8
-    
-    # Flow Matching ODE solver steps: 8 = quality default, 6 = low-latency mode, 16 = reference/debug mode
-    flow_steps: int = 8
-    
-    # Duration Predictor
-    duration_filter_channels: int = 256
-    duration_kernel_size: int = 3
-    dropout: float = 0.1
+    """Default size: ~16M parameters (fits training on a 4 GB GPU)."""
 
-    # TinyTTS-20-A2 & A2.1 Conditioning Adapter
-    use_conditioning_adapter: bool = False
-    adapter_type: str = "convnext"  # "convnext" (A2, single k=7) or "multiscale" (A2.1, parallel k=(3, 7, 15))
-    adapter_kernel_size: int = 7
-    adapter_kernel_sizes: Tuple[int, ...] = (3, 7, 15)
-    adapter_expansion: int = 2
-    adapter_num_layers: int = 1
-    adapter_dropout: float = 0.1
-
-    # TinyTTS-20-A2.4 AdaLN / FiLM Conditioning in Flow Backbone
-    use_flow_adaln: bool = False
-    flow_adaln_cond_dim: int = 320
+    vocab_size: int = 84
+    # Text encoder
+    enc_dim: int = 256
+    enc_layers: int = 6
+    enc_heads: int = 4
+    enc_ffn_dim: int = 1024
+    enc_dropout: float = 0.1
+    # Duration predictor
+    dur_channels: int = 256
+    dur_kernel: int = 3
+    dur_dropout: float = 0.1
+    # Conditioning adapter (multi-scale depthwise smoothing of expanded text features)
+    adapter_kernels: tuple = (3, 7, 15)
+    # Flow-matching decoder
+    flow_dim: int = 384
+    flow_layers: int = 12
+    flow_dilations: tuple = (1, 2, 4, 8)
+    flow_time_dim: int = 128
+    flow_dropout: float = 0.05
+    sigma_min: float = 1e-4
+    n_mels: int = 80
 
 
-@dataclass(frozen=True)
+@dataclass
 class TrainConfig:
-    batch_size: int = 16  # Fits comfortably in 4GB with AMP (fp16)
-    grad_accumulation_steps: int = 2  # Effective batch size = 32
-    learning_rate: float = 2e-4
-    weight_decay: float = 1e-6
-    max_epochs: int = 100
-    precision: str = "fp16"  # "fp16" or "fp32"
-    num_workers: int = 2     # Windows friendly
-    pin_memory: bool = True
-    save_interval: int = 2000
-    eval_interval: int = 500
-    log_interval: int = 50
-    seed: int = 42
+    max_frames_per_batch: int = 9000  # ~12 clips of 8 s; fits a 4 GB GPU with bf16 autocast
+    max_mel_frames: int = 1000  # drop clips longer than this (~11.6 s); LJSpeech max is ~870
+    lr: float = 2e-4
+    min_lr: float = 2e-5
+    warmup_steps: int = 1000
+    weight_decay: float = 0.01
+    grad_clip: float = 1.0
+    ema_decay: float = 0.9995
+    val_size: int = 100
+    seed: int = 1234
+    log_every: int = 100
+    eval_every: int = 2000
+    save_every: int = 2000
 
 
 @dataclass
 class TinyTTSConfig:
     audio: AudioConfig = field(default_factory=AudioConfig)
-    text: TextConfig = field(default_factory=TextConfig)
     model: ModelConfig = field(default_factory=ModelConfig)
-    train: TrainConfig = field(default_factory=TrainConfig)
-    flow_steps: Optional[int] = None  # Quick shortcut: 8=quality default, 6=low-latency, 16=reference
-    
-    # Paths
-    project_root: Path = field(default_factory=lambda: Path(__file__).resolve().parent.parent)
-    data_dir: Path = field(default_factory=lambda: Path(__file__).resolve().parent.parent / "data")
-    ljspeech_dir: Path = field(default_factory=lambda: Path(__file__).resolve().parent.parent / "data" / "LJSpeech-1.1")
-    output_dir: Path = field(default_factory=lambda: Path(__file__).resolve().parent.parent / "outputs")
-    checkpoints_dir: Path = field(default_factory=lambda: Path(__file__).resolve().parent.parent / "outputs" / "checkpoints")
-    logs_dir: Path = field(default_factory=lambda: Path(__file__).resolve().parent.parent / "outputs" / "logs")
 
-    def __post_init__(self):
-        self.output_dir.mkdir(parents=True, exist_ok=True)
-        self.checkpoints_dir.mkdir(parents=True, exist_ok=True)
-        self.logs_dir.mkdir(parents=True, exist_ok=True)
-        self.data_dir.mkdir(parents=True, exist_ok=True)
-        if self.flow_steps is not None:
-            import dataclasses
-            self.model = dataclasses.replace(self.model, flow_steps=self.flow_steps)
+    def to_dict(self) -> Dict[str, Any]:
+        return {"audio": asdict(self.audio), "model": asdict(self.model)}
+
+    @classmethod
+    def from_dict(cls, d: Dict[str, Any]) -> "TinyTTSConfig":
+        model = dict(d.get("model", {}))
+        for k in ("adapter_kernels", "flow_dilations"):
+            if k in model:
+                model[k] = tuple(model[k])
+        return cls(audio=AudioConfig(**d.get("audio", {})), model=ModelConfig(**model))
