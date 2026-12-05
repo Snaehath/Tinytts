@@ -15,11 +15,11 @@ transcribed with wav2vec2-base-960h. Corpus word error rate; lower is better.
 
 | System | WER |
 |---|---|
-| Real recordings | RESULTS_GT |
-| TinyTTS v1 (this repo, 10 steps) | RESULTS_V1 |
+| Real recordings | 3.6% |
+| TinyTTS v1 (this repo, 10 steps, step 22k of training) | 5.8% |
 | Old v0.2.1 (A2.1) checkpoint | 48.5% |
 
-Speed: RESULTS_RTF real-time factor on the RTX 3050 Laptop GPU. Training peak VRAM: 1.7 GB.
+Speed: real-time factor 0.04 (≈25× faster than real time) on the RTX 3050 Laptop GPU. Training peak VRAM: 1.7 GB.
 
 ## Install
 
@@ -29,7 +29,8 @@ pip install -e .
 ```
 
 The vocoder weights (`BSC-LT/vocos-mel-22khz`) download from Hugging Face on first use.
-Put the model at `checkpoints/tinytts.pt` (or pass a path).
+Download `tinytts.pt` (~36 MB) from the GitHub release and put it at `checkpoints/tinytts.pt`
+(or pass a path).
 
 ## Use
 
@@ -58,7 +59,7 @@ knows one neutral reading voice.
 ```bash
 # 1. LJSpeech-1.1 into data/LJSpeech-1.1, then (≈10 min, 12 CPU workers):
 python scripts/prepare_data.py
-# 2. Train (resumable: rerun the same command after stopping). ~2.8 it/s on an RTX 3050 Laptop.
+# 2. Train (resumable: rerun the same command after stopping). ~3 it/s on an RTX 3050 Laptop (keep it cool: thermal throttling halves this).
 python scripts/train.py --run outputs/run1 --max_steps 80000
 # 3. Benchmark
 python scripts/evaluate.py --checkpoint outputs/run1/tinytts.pt

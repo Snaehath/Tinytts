@@ -12,6 +12,7 @@ from typing import Optional
 import torch
 import torch.nn as nn
 
+from tinytts.audio import LOG_SILENCE
 from tinytts.config import ModelConfig
 from tinytts.model.alignment import gaussian_log_likelihood, monotonic_alignment_search
 from tinytts.model.duration import DurationPredictor, length_regulate
@@ -95,5 +96,4 @@ class TinyTTS(nn.Module):
         mu_y = length_regulate(mu_x, durations)[..., : y_mask.size(-1)]
         cond = self.adapter(length_regulate(h, durations)[..., : y_mask.size(-1)], y_mask)
         y = self.flow.sample(mu_y, cond, y_mask, steps=steps, temperature=temperature)
-        silence = math.log(1e-5)
-        return torch.where(y_mask > 0, self.denormalize(y), torch.full_like(y, silence)), mel_lengths
+        return torch.where(y_mask > 0, self.denormalize(y), torch.full_like(y, LOG_SILENCE)), mel_lengths

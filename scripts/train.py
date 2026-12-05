@@ -1,6 +1,6 @@
 """Train TinyTTS on the cache made by prepare_data.py.
 
-    python scripts/train.py --run outputs/run1 --max_steps 100000
+    python scripts/train.py --run outputs/run1 --max_steps 80000
 
 Safe to stop at any time: rerunning the same command resumes from <run>/last.pt.
 Writes <run>/tinytts.pt (fp16 EMA weights, the file used for inference) at every save.
@@ -20,11 +20,9 @@ sys.path.insert(0, str(ROOT))
 import torch  # noqa: E402
 from torch.utils.data import DataLoader  # noqa: E402
 
-from tinytts.audio import save_audio  # noqa: E402
 from tinytts.config import ModelConfig, TinyTTSConfig, TrainConfig  # noqa: E402
 from tinytts.data import CachedTTSDataset, FrameBucketSampler, collate, load_cache  # noqa: E402
 from tinytts.model import TinyTTS  # noqa: E402
-from tinytts.text.tokenizer import VOCAB  # noqa: E402
 
 
 def lr_at(step: int, tc: TrainConfig, max_steps: int) -> float:
@@ -83,7 +81,7 @@ def main():
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     dtype = torch.bfloat16 if device.type == "cuda" and torch.cuda.is_bf16_supported() else torch.float16
     run = Path(args.run)
-    (run / "samples").mkdir(parents=True, exist_ok=True)
+    run.mkdir(parents=True, exist_ok=True)
 
     train_items, val_items, mel_mean, mel_std = load_cache(Path(args.data))
     train_ds, val_ds = CachedTTSDataset(train_items), CachedTTSDataset(val_items)
@@ -92,7 +90,7 @@ def main():
     val_dl = DataLoader(val_ds, batch_sampler=FrameBucketSampler(val_ds.frame_lengths, tc.max_frames_per_batch,
                                                                  shuffle=False), collate_fn=collate)
 
-    config = TinyTTSConfig(model=ModelConfig(vocab_size=len(VOCAB)))
+    config = TinyTTSConfig(model=ModelConfig())
     model = TinyTTS(config.model).to(device)
     model.mel_mean.fill_(mel_mean)
     model.mel_std.fill_(mel_std)
@@ -158,10 +156,6 @@ def main():
             if step % tc.eval_every == 0:
                 v = validate(ema, val_dl, device, dtype)
                 print(f"== val (EMA) step {step}: " + " ".join(f"{k} {x:.4f}" for k, x in v.items()), flush=True)
-                tokens = val_ds[0][0].to(device)
-                torch.manual_seed(0)
-                mel, _ = ema.synthesize(tokens, steps=10)
-                torch.save(mel.cpu(), run / "samples" / f"step{step:06d}_{val_ds[0][2]}.mel.pt")
             if step % tc.save_every == 0:
                 save()
             if step >= args.max_steps:

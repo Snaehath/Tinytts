@@ -19,7 +19,6 @@ venv/
 !sample.wav
 
 # Misc
-package-lock.json
 .DS_Store
 Thumbs.db
 .idea/

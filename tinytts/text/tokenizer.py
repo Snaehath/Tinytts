@@ -23,13 +23,8 @@ PAD_ID, BOS_ID, EOS_ID, UNK_ID, BLANK_ID = (SYMBOL_TO_ID[s] for s in (PAD, BOS, 
 class PhonemeTokenizer:
     """text -> phonemes (g2p_en) -> ids: <bos> _ p1 _ p2 _ ... _ <eos>."""
 
-    vocab_size = len(VOCAB)
-
     def __init__(self):
         self._g2p = None
-
-    def __getstate__(self):  # g2p model is not picklable; re-create lazily in workers
-        return {"_g2p": None}
 
     def phonemize(self, text: str) -> List[str]:
         if self._g2p is None:

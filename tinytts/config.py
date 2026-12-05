@@ -24,9 +24,9 @@ class AudioConfig:
 
 @dataclass
 class ModelConfig:
-    """Default size: ~16M parameters (fits training on a 4 GB GPU)."""
+    """Default size: ~18M parameters (fits training on a 4 GB GPU)."""
 
-    vocab_size: int = 84
+    vocab_size: int = 83  # len(tinytts.text.tokenizer.VOCAB)
     # Text encoder
     enc_dim: int = 256
     enc_layers: int = 6
@@ -52,14 +52,12 @@ class ModelConfig:
 @dataclass
 class TrainConfig:
     max_frames_per_batch: int = 9000  # ~12 clips of 8 s; fits a 4 GB GPU with bf16 autocast
-    max_mel_frames: int = 1000  # drop clips longer than this (~11.6 s); LJSpeech max is ~870
     lr: float = 2e-4
     min_lr: float = 2e-5
     warmup_steps: int = 1000
     weight_decay: float = 0.01
     grad_clip: float = 1.0
     ema_decay: float = 0.9995
-    val_size: int = 100
     seed: int = 1234
     log_every: int = 100
     eval_every: int = 2000

@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "tinytts"
 version = "1.0.0"
-description = "A small (~16M parameter) flow-matching text-to-speech model that trains on a 4 GB GPU"
+description = "A small (~18M parameter) flow-matching text-to-speech model that trains on a 4 GB GPU"
 readme = "README.md"
 requires-python = ">=3.9"
 license = { text = "MIT" }

@@ -8,6 +8,7 @@ from typing import Dict, Iterator, List, Sequence
 import torch
 from torch.utils.data import Dataset, Sampler
 
+from tinytts.audio import LOG_SILENCE
 from tinytts.text.tokenizer import PAD_ID
 
 
@@ -31,7 +32,7 @@ def collate(batch):
     tok_len = torch.tensor([len(t) for t in tokens])
     mel_len = torch.tensor([m.shape[-1] for m in mels])
     tok = torch.full((len(batch), int(tok_len.max())), PAD_ID, dtype=torch.long)
-    mel = torch.full((len(batch), mels[0].shape[0], int(mel_len.max())), -11.5129, dtype=torch.float32)
+    mel = torch.full((len(batch), mels[0].shape[0], int(mel_len.max())), LOG_SILENCE, dtype=torch.float32)
     for i, (t, m) in enumerate(zip(tokens, mels)):
         tok[i, : len(t)] = t
         mel[i, :, : m.shape[-1]] = m

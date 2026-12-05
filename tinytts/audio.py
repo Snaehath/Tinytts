@@ -7,6 +7,7 @@ default norm=None) shifts every band by 3.6-5.7 nats and roughly quadruples the
 copy-synthesis word error rate.
 """
 
+import math
 from pathlib import Path
 from typing import Union
 
@@ -17,6 +18,8 @@ import torch.nn.functional as F
 import torchaudio
 
 from tinytts.config import AudioConfig
+
+LOG_SILENCE = math.log(AudioConfig.log_clip)  # log-mel value of digital silence
 
 
 def load_audio(path: Union[str, Path], sample_rate: int = 22050) -> torch.Tensor:

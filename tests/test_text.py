@@ -42,3 +42,9 @@ def test_g2p_roundtrip():
     tok = PhonemeTokenizer()
     ids = tok.encode(clean_text("Hello world."))
     assert "HH" in tok.decode(ids) and all(0 <= i < len(VOCAB) for i in ids)
+
+
+def test_model_vocab_matches_tokenizer():
+    from tinytts.config import ModelConfig
+
+    assert ModelConfig().vocab_size == len(VOCAB)

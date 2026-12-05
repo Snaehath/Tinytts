@@ -76,8 +76,7 @@ def main():
 
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
-    torch.save({"train": train, "val": val, "mel_mean": mean, "mel_std": std,
-                "audio_config": AudioConfig().__dict__}, out)
+    torch.save({"train": train, "val": val, "mel_mean": mean, "mel_std": std}, out)
     print(f"saved {out}")
 
 
