@@ -27,13 +27,20 @@ audio; lower is better.
 Requires Python 3.9+ and PyTorch 2.1+.
 
 ```bash
-git clone <this repo>
-cd tts
+git clone https://github.com/Snaehath/Tinytts.git
+cd Tinytts
 pip install -r requirements.txt
 pip install -e .
 ```
 
-1. Download `tinytts.pt` from the GitHub Releases page and place it at `checkpoints/tinytts.pt`.
+1. Download `tinytts.pt` from the [v1.0.0 release](https://github.com/Snaehath/Tinytts/releases/tag/v1.0.0)
+   and place it at `checkpoints/tinytts.pt`:
+
+   ```bash
+   mkdir -p checkpoints
+   curl -L -o checkpoints/tinytts.pt https://github.com/Snaehath/Tinytts/releases/download/v1.0.0/tinytts.pt
+   ```
+
 2. The vocoder (`BSC-LT/vocos-mel-22khz`) downloads from Hugging Face automatically on first use.
 
 ## Usage
