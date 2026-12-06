@@ -1,115 +1,143 @@
 # TinyTTS
 
-A small (~18M parameter) English text-to-speech model that **trains and runs on a 4 GB GPU**
-(developed on an RTX 3050 Laptop). Single neutral female voice (LJSpeech).
+A small English text-to-speech model (18M parameters, 36 MB checkpoint) that trains and runs on a
+4 GB GPU. It speaks in one neutral female voice, trained on the LJSpeech dataset.
 
 ```
-text ─► normalise ─► g2p (ARPAbet) ─► Transformer encoder ─► durations ─► length regulation
-     ─► multi-scale conv adapter ─► flow-matching mel decoder (10 Euler steps) ─► Vocos vocoder ─► 22.05 kHz audio
+text → normalise → phonemes (g2p_en) → Transformer encoder → durations
+     → flow-matching mel decoder → Vocos vocoder → 22.05 kHz audio
 ```
 
 ## Results
 
-Held-out benchmark: 100 LJSpeech sentences never seen in training (`data/eval_manifest_100.json`),
-transcribed with wav2vec2-base-960h. Corpus word error rate; lower is better.
+Measured on 100 LJSpeech sentences that were held out from training (`data/eval_manifest_100.json`).
+Intelligibility is the word error rate (WER) of the wav2vec2-base-960h speech recogniser on the
+audio; lower is better.
 
-| System | WER |
+| Audio | WER |
 |---|---|
 | Real recordings | 3.6% |
-| TinyTTS v1 (this repo, 10 steps, step 22k of training) | 5.8% |
-| Old v0.2.1 (A2.1) checkpoint | 48.5% |
+| TinyTTS (10 decoder steps) | 5.8% |
 
-Speed: real-time factor 0.04 (≈25× faster than real time) on the RTX 3050 Laptop GPU. Training peak VRAM: 1.7 GB.
+- Speed: about 25× faster than real time on an RTX 3050 Laptop GPU (real-time factor 0.04).
+- Training memory: 1.7 GB peak VRAM.
 
 ## Install
 
+Requires Python 3.9+ and PyTorch 2.1+.
+
 ```bash
+git clone <this repo>
+cd tts
 pip install -r requirements.txt
 pip install -e .
 ```
 
-The vocoder weights (`BSC-LT/vocos-mel-22khz`) download from Hugging Face on first use.
-Download `tinytts.pt` (~36 MB) from the GitHub release and put it at `checkpoints/tinytts.pt`
-(or pass a path).
+1. Download `tinytts.pt` from the GitHub Releases page and place it at `checkpoints/tinytts.pt`.
+2. The vocoder (`BSC-LT/vocos-mel-22khz`) downloads from Hugging Face automatically on first use.
 
-## Use
+## Usage
+
+### Command line
+
+```bash
+python speak.py "Hello, this is TinyTTS."                 # writes outputs/generated/output.wav
+python speak.py "Hello there." -o hello.wav --play        # choose the file and play it
+python speak.py                                            # interactive mode
+```
+
+| Option | Default | Effect |
+|---|---|---|
+| `-o, --output` | `outputs/generated/output.wav` | Output WAV path |
+| `-c, --checkpoint` | `checkpoints/tinytts.pt` | Model file |
+| `--steps` | 10 | Decoder steps. Fewer is faster; more than 10 rarely helps |
+| `--temperature` | 0.667 | Variation. Lower is steadier and flatter |
+| `--pace` | 1.0 | Speaking rate. Above 1 is slower |
+| `--seed` | random | Makes the output repeatable |
+| `--device` | auto | `cuda` or `cpu` |
+| `--play` | off | Plays the result |
+
+### Python
 
 ```python
 import tinytts
 
-tts = tinytts.load_model()                     # loads checkpoints/tinytts.pt
-wav, sr = tts("Hello! This is TinyTTS.")       # wav: 1-D float tensor
-tts.save("The quick brown fox. [pause] [slow] Jumps over the lazy dog.", "fox.wav")
+tts = tinytts.load_model()                    # or load_model("path/to/tinytts.pt", device="cpu")
+wav, sr = tts("Hello! This is TinyTTS.")      # wav is a 1-D float tensor, sr = 22050
+tts.save("Good morning.", "morning.wav", pace=1.1, seed=0)
 ```
+
+### Inline tags
+
+| Tag | Effect |
+|---|---|
+| `[pause]`, `[short pause]`, `[long pause]` | 0.35 s, 0.15 s or 0.8 s of silence |
+| `[pause=0.5]` | Silence of the given length in seconds (up to 5) |
+| `[slow]`, `[fast]`, `[normal]` | Speaking rate for the text that follows |
+| `[pace=1.2]` | Speaking-rate multiplier for the text that follows (0.5–2) |
+
+Other tags are removed and reported, since the model has only one speaking style.
 
 ```bash
-python speak.py "Hello, this is TinyTTS." -o hello.wav --play
-python speak.py            # interactive
+python speak.py "Welcome back. [pause] [slow] Let's begin."
 ```
 
-Options: `steps` (ODE steps, default 10), `temperature` (noise scale, default 0.667; lower =
-steadier/flatter), `pace` (>1 slower), `seed`.
+The input is normalised before synthesis:
+- Numbers, ordinals, currency, percentages and common abbreviations are spoken as words.
+- Long text is split into sentences.
 
-Inline tags that work: `[pause]`, `[short pause]`, `[long pause]`, `[pause=0.8]`, `[slow]`,
-`[fast]`, `[pace=1.2]`. Other tags (e.g. `[whisper]`) are removed and reported: the model only
-knows one neutral reading voice.
+## Training
 
-## Train your own
+1. Prepare the data. Download [LJSpeech-1.1](https://keithito.com/LJ-Speech-Dataset/) and extract it to `data/LJSpeech-1.1`, then build the training cache (about 10 minutes):
 
-```bash
-# 1. LJSpeech-1.1 into data/LJSpeech-1.1, then (≈10 min, 12 CPU workers):
-python scripts/prepare_data.py
-# 2. Train (resumable: rerun the same command after stopping). ~3 it/s on an RTX 3050 Laptop (keep it cool: thermal throttling halves this).
-python scripts/train.py --run outputs/run1 --max_steps 80000
-# 3. Benchmark
-python scripts/evaluate.py --checkpoint outputs/run1/tinytts.pt
-cp outputs/run1/tinytts.pt checkpoints/tinytts.pt
-```
+   ```bash
+   python scripts/prepare_data.py
+   ```
 
-`--max_frames` (default 9000 padded mel frames per batch) is the VRAM knob: 9000 ≈ 1.7 GB.
-Training uses bf16 autocast, EMA weights and a frame-bounded length-bucketed sampler.
-`outputs/<run>/tinytts.pt` is the fp16 EMA release file (~36 MB); `last.pt` holds optimizer state.
+2. Train. The run is resumable: stop at any time, then run the same command again.
 
-Tests: `pytest tests`.
+   ```bash
+   python scripts/train.py --run outputs/run1 --max_steps 80000
+   ```
 
-## Layout
+3. Evaluate and install the trained model.
+
+   ```bash
+   python scripts/evaluate.py --checkpoint outputs/run1/tinytts.pt --ground_truth
+   cp outputs/run1/tinytts.pt checkpoints/tinytts.pt
+   ```
+
+Notes:
+- `--max_frames` (default 9000) caps the padded mel frames per batch and is the VRAM control. 9000 uses about 1.7 GB.
+- Training uses bf16 autocast, EMA weights and length-bucketed batches.
+- On an RTX 3050 Laptop GPU it runs at about 3 steps/s; overheating can halve that.
+- `outputs/<run>/tinytts.pt` holds the fp16 EMA weights used for inference.
+- `outputs/<run>/last.pt` holds the full training state used to resume.
+
+Run the tests with `pytest tests`.
+
+## Project layout
 
 ```
 tinytts/
-  config.py        audio / model / training settings
-  audio.py         audio I/O and the Vocos-matched log-mel front end
-  text/            normaliser, tags, phoneme tokenizer (fixed vocabulary)
-  model/           encoder, MAS (numba), duration predictor, adapter, flow decoder, TinyTTS
-  vocoder.py       Vocos wrapper (kept outside the model / checkpoint)
-  data.py          cached dataset + frame-bucket sampler
-  synthesizer.py   load_model / synthesize / Synthesizer
+  config.py        audio, model and training settings
+  audio.py         audio I/O and the log-mel front end (matched to the Vocos vocoder)
+  text/            text normaliser, inline tags, phoneme tokenizer
+  model/           encoder, alignment search, duration predictor, flow-matching decoder
+  vocoder.py       Vocos vocoder wrapper
+  data.py          training dataset and batch sampler
+  synthesizer.py   inference API: load_model, synthesize, Synthesizer
 scripts/           prepare_data.py, train.py, evaluate.py
+tests/             unit tests
 speak.py           command-line interface
 ```
 
 ## Limitations
 
-- English only, one speaker, one neutral style; no emotion or whisper control.
-- Pronunciation of rare names and abbreviations depends on g2p_en and the normaliser.
-- Long inputs are split into sentences (and long sentences at commas) and joined with short gaps.
-
-## What changed from v0.2.x
-
-v1 is a rewrite after an audit. Old checkpoints are incompatible. The main bugs fixed:
-
-1. **Wrong mel definition for the vocoder.** Mels used unnormalised filters, but Vocos expects
-   Slaney-normalised filters: every band was 3.6–5.7 nats off. Copy-synthesis WER of *real*
-   recordings went from 3.2% to 12.6% through this alone, and correcting just this for the old
-   checkpoint dropped its WER from 48.5% to 32.1%.
-2. Flow-matching time embedding was almost constant over t∈[0,1] (no ×1000 scale).
-3. GroupNorm statistics and convolutions included padded frames, so training ≠ inference.
-4. Mel targets were not normalised; MAS likelihood ran in fp16 with a learned σ.
-5. Mels were truncated at 800 frames without truncating the text (forced bad alignments).
-6. `<pause>` went through g2p as letters; `[slow]`/`[fast]` were parsed but ignored;
-   benchmark sentences used a hard-coded phoneme table.
-7. Shipped checkpoint no longer loaded with the working-tree code; checkpoints contained the
-   vocoder weights (137 MB); MAS was a per-frame Python loop on GPU.
+- English only, with one voice and one neutral speaking style.
+- Pronunciation of rare names and unusual abbreviations can be wrong.
+- Very long sentences are split at commas, which can make the phrasing slightly choppy.
 
 ## License
 
-Code: MIT. Data: LJSpeech-1.1 (public domain).
+The code is released under the MIT license. The LJSpeech training data is in the public domain.
