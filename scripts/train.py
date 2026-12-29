@@ -25,6 +25,14 @@ from tinytts.data import CachedTTSDataset, FrameBucketSampler, collate, load_cac
 from tinytts.model import TinyTTS  # noqa: E402
 
 
+def pick_dtype(precision: str, device: torch.device) -> torch.dtype:
+    """bf16 where the GPU has it in hardware (RTX 30 series and newer), otherwise fp16."""
+    if precision == "auto":
+        native_bf16 = device.type == "cuda" and torch.cuda.get_device_capability(device)[0] >= 8
+        precision = "bf16" if native_bf16 else "fp16"
+    return {"bf16": torch.bfloat16, "fp16": torch.float16}[precision]
+
+
 def lr_at(step: int, tc: TrainConfig, max_steps: int) -> float:
     if step < tc.warmup_steps:
         return tc.lr * (step + 1) / tc.warmup_steps
@@ -70,6 +78,7 @@ def main():
     ap.add_argument("--max_steps", type=int, default=100_000)
     ap.add_argument("--max_frames", type=int, default=None, help="padded mel frames per batch (VRAM knob)")
     ap.add_argument("--lr", type=float, default=None)
+    ap.add_argument("--precision", choices=["auto", "bf16", "fp16"], default="auto")
     args = ap.parse_args()
 
     tc = TrainConfig()
@@ -79,7 +88,9 @@ def main():
         tc.lr = args.lr
     torch.manual_seed(tc.seed)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    dtype = torch.bfloat16 if device.type == "cuda" and torch.cuda.is_bf16_supported() else torch.float16
+    dtype = pick_dtype(args.precision, device)
+    # fp16 gradients can underflow, so they are scaled; a no-op for bf16
+    scaler = torch.amp.GradScaler("cuda", enabled=device.type == "cuda" and dtype == torch.float16)
     run = Path(args.run)
     run.mkdir(parents=True, exist_ok=True)
 
@@ -108,6 +119,8 @@ def main():
         model.load_state_dict(ck["model"])
         ema.load_state_dict(ck["ema"])
         opt.load_state_dict(ck["optimizer"])
+        if scaler.is_enabled() and ck.get("scaler"):
+            scaler.load_state_dict(ck["scaler"])
         step, epoch = ck["step"], ck["epoch"]
         print(f"resumed from {last} at step {step}")
 
@@ -116,7 +129,8 @@ def main():
 
     def save():
         torch.save({"config": config.to_dict(), "train_config": asdict(tc), "model": model.state_dict(),
-                    "ema": ema.state_dict(), "optimizer": opt.state_dict(), "step": step, "epoch": epoch},
+                    "ema": ema.state_dict(), "optimizer": opt.state_dict(), "scaler": scaler.state_dict(),
+                    "step": step, "epoch": epoch},
                    run / "last.tmp")
         (run / "last.tmp").replace(last)
         torch.save(release_payload(ema, config, step), run / "tinytts.pt")
@@ -137,9 +151,11 @@ def main():
                 print(f"step {step}: non-finite loss, batch skipped ({batch['ids'][:3]}...)")
                 opt.zero_grad(set_to_none=True)
                 continue
-            losses.total.backward()
+            scaler.scale(losses.total).backward()
+            scaler.unscale_(opt)
             gnorm = torch.nn.utils.clip_grad_norm_(model.parameters(), tc.grad_clip)
-            opt.step()
+            scaler.step(opt)
+            scaler.update()
             opt.zero_grad(set_to_none=True)
             ema_update(ema, model, tc.ema_decay if step > tc.warmup_steps else 0.0)
             step += 1

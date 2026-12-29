@@ -1,6 +1,6 @@
 # TinyTTS
 
-A small English text-to-speech model (18M parameters, 36 MB checkpoint) that trains and runs on a
+A small English text-to-speech model (18M parameters, 19 MB in 8-bit) that trains and runs on a
 4 GB GPU. It speaks in one neutral female voice, trained on the LJSpeech dataset.
 
 ```
@@ -17,14 +17,17 @@ audio; lower is better.
 | Audio | WER |
 |---|---|
 | Real recordings | 3.6% |
-| TinyTTS (10 decoder steps) | 5.8% |
+| TinyTTS (`tinytts.pt`, 36.5 MB) | 5.2% |
+| TinyTTS 8-bit (`tinytts_int8.pt`, 18.7 MB) | 5.4% |
+
+TinyTTS scores use the default settings and are the mean of three seeds (`--seed 1000`, `5000`, `9000`).
 
 - Speed: about 25× faster than real time on an RTX 3050 Laptop GPU (real-time factor 0.04).
-- Training memory: 1.7 GB peak VRAM.
+- Training memory: 1.9 GB peak VRAM.
 
 ## Install
 
-Requires Python 3.9+ and PyTorch 2.1+.
+Requires Python 3.9+ and PyTorch 2.3+.
 
 ```bash
 git clone https://github.com/Snaehath/Tinytts.git
@@ -33,12 +36,24 @@ pip install -r requirements.txt
 pip install -e .
 ```
 
-1. Download `tinytts.pt` from the [v1.0.0 release](https://github.com/Snaehath/Tinytts/releases/tag/v1.0.0)
-   and place it at `checkpoints/tinytts.pt`:
+On Windows, `pip` installs the CPU-only PyTorch by default. To use an NVIDIA GPU, install the CUDA
+build first:
+
+```bash
+pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu128
+```
+
+1. Download one model from the [v1.1.0 release](https://github.com/Snaehath/Tinytts/releases/tag/v1.1.0)
+   and save it as `checkpoints/tinytts.pt`. Both run at the same speed.
 
    ```bash
-   mkdir -p checkpoints
-   curl -L -o checkpoints/tinytts.pt https://github.com/Snaehath/Tinytts/releases/download/v1.0.0/tinytts.pt
+   mkdir checkpoints
+
+   # Standard, 36.5 MB: best score
+   curl -L -o checkpoints/tinytts.pt https://github.com/Snaehath/Tinytts/releases/download/v1.1.0/tinytts.pt
+
+   # Or 8-bit, 18.7 MB: smallest file
+   curl -L -o checkpoints/tinytts.pt https://github.com/Snaehath/Tinytts/releases/download/v1.1.0/tinytts_int8.pt
    ```
 
 2. The vocoder (`BSC-LT/vocos-mel-22khz`) downloads from Hugging Face automatically on first use.
@@ -112,12 +127,15 @@ The input is normalised before synthesis:
    ```bash
    python scripts/evaluate.py --checkpoint outputs/run1/tinytts.pt --ground_truth
    cp outputs/run1/tinytts.pt checkpoints/tinytts.pt
+
+   # Optional: 8-bit version, half the size
+   python scripts/export_int8.py outputs/run1/tinytts.pt checkpoints/tinytts_int8.pt
    ```
 
 Notes:
-- `--max_frames` (default 9000) caps the padded mel frames per batch and is the VRAM control. 9000 uses about 1.7 GB.
-- Training uses bf16 autocast, EMA weights and length-bucketed batches.
-- On an RTX 3050 Laptop GPU it runs at about 3 steps/s; overheating can halve that.
+- `--max_frames` (default 9000) caps the padded mel frames per batch and is the VRAM control. 9000 uses about 1.9 GB.
+- Training uses bf16 autocast (fp16 with gradient scaling on GPUs older than the RTX 30 series), EMA weights and length-bucketed batches.
+- Speed: about 12 steps/s on an RTX 5070, and 3 steps/s on an RTX 3050 Laptop GPU (1.2 when it overheats).
 - `outputs/<run>/tinytts.pt` holds the fp16 EMA weights used for inference.
 - `outputs/<run>/last.pt` holds the full training state used to resume.
 
@@ -133,8 +151,9 @@ tinytts/
   model/           encoder, alignment search, duration predictor, flow-matching decoder
   vocoder.py       Vocos vocoder wrapper
   data.py          training dataset and batch sampler
+  quantize.py      8-bit weight storage for release checkpoints
   synthesizer.py   inference API: load_model, synthesize, Synthesizer
-scripts/           prepare_data.py, train.py, evaluate.py
+scripts/           prepare_data.py, train.py, evaluate.py, export_int8.py
 tests/             unit tests
 speak.py           command-line interface
 ```

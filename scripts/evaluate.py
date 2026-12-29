@@ -59,6 +59,7 @@ def main():
     ap.add_argument("--n", type=int, default=100)
     ap.add_argument("--steps", type=int, nargs="+", default=[10])
     ap.add_argument("--temperature", type=float, nargs="+", default=[0.667])
+    ap.add_argument("--seed", type=int, default=1000, help="sentence i uses seed + i")
     ap.add_argument("--save_audio", default=None, help="directory to write wavs for the first setting")
     ap.add_argument("--ground_truth", action="store_true", help="also score the real recordings")
     args = ap.parse_args()
@@ -86,7 +87,7 @@ def main():
                 if tts.device.type == "cuda":
                     torch.cuda.synchronize()
                 t0 = time.perf_counter()
-                wav, sr = tts(text, steps=steps, temperature=temp, seed=1000 + i)
+                wav, sr = tts(text, steps=steps, temperature=temp, seed=args.seed + i)
                 if tts.device.type == "cuda":
                     torch.cuda.synchronize()
                 synth_s += time.perf_counter() - t0

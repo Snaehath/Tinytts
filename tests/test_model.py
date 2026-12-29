@@ -7,6 +7,7 @@ from tinytts.data import FrameBucketSampler, collate
 from tinytts.model import TinyTTS
 from tinytts.model.alignment import gaussian_log_likelihood, monotonic_alignment_search
 from tinytts.model.duration import length_regulate
+from tinytts.quantize import quantize_state, restore_state
 
 SMALL = ModelConfig(vocab_size=83, enc_dim=64, enc_layers=2, enc_heads=2, enc_ffn_dim=128, dur_channels=64,
                     flow_dim=64, flow_layers=4, flow_time_dim=32)
@@ -93,3 +94,16 @@ def test_bucket_sampler_respects_budget():
     batches = list(s)
     assert sorted(i for b in batches for i in b) == list(range(500))
     assert all(max(lengths[i] for i in b) * len(b) <= 3000 for b in batches)
+
+
+def test_int8_roundtrip():
+    state = TinyTTS(SMALL).state_dict()
+    packed = quantize_state(state)
+    restored = restore_state(packed)
+    TinyTTS(SMALL).load_state_dict(restored)
+    for name, w in state.items():
+        if isinstance(packed[name], dict):
+            assert packed[name]["int8"].dtype == torch.int8
+            assert torch.all((restored[name] - w).abs() <= packed[name]["scale"] * 0.501)
+        else:
+            assert torch.equal(restored[name], w)

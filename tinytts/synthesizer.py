@@ -15,6 +15,7 @@ import torch
 from tinytts.audio import save_audio
 from tinytts.config import TinyTTSConfig
 from tinytts.model import TinyTTS
+from tinytts.quantize import restore_state
 from tinytts.text import Pause, PhonemeTokenizer, clean_text, parse_tags
 from tinytts.vocoder import Vocoder
 
@@ -52,12 +53,12 @@ class Synthesizer:
                 f"No TinyTTS checkpoint at {path}. Train one with scripts/train.py "
                 "(it writes <run>/tinytts.pt) and copy it to checkpoints/tinytts.pt, or pass checkpoint=...")
         self.device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
-        ckpt = torch.load(path, map_location="cpu", weights_only=False)
+        ckpt = torch.load(path, map_location="cpu", weights_only=True)
         if "config" not in ckpt or "model" not in ckpt:
             raise ValueError(f"{path} is not a TinyTTS v1 checkpoint (old A2.x checkpoints are incompatible).")
         self.config = TinyTTSConfig.from_dict(ckpt["config"])
         self.model = TinyTTS(self.config.model)
-        self.model.load_state_dict({k: v.float() if v.is_floating_point() else v for k, v in ckpt["model"].items()})
+        self.model.load_state_dict(restore_state(ckpt["model"]))
         self.model.to(self.device).eval()
         self.vocoder = Vocoder().to(self.device)
         self.tokenizer = PhonemeTokenizer()

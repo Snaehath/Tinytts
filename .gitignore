@@ -9,10 +9,10 @@ dist/
 venv/
 
 # Local data, training runs and weights (weights are published as GitHub release assets)
-/data/
+/data/*
+!/data/eval_manifest_100.json
 /outputs/
 /checkpoints/
-/archive/
 
 # Audio: ignore everything except the demo sample
 *.wav

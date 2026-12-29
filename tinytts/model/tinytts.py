@@ -63,7 +63,10 @@ class TinyTTS(nn.Module):
         y_mask = sequence_mask(mel_lengths, y.size(-1))
 
         # 1. Hard monotonic alignment between text priors and target frames
-        attn = monotonic_alignment_search(gaussian_log_likelihood(mu_x, y), token_lengths, mel_lengths)
+        #    (autocast off: it would run the matrix products in half precision)
+        with torch.autocast(tokens.device.type, enabled=False):
+            attn = monotonic_alignment_search(gaussian_log_likelihood(mu_x, y), token_lengths, mel_lengths)
+            mu_y = torch.bmm(mu_x.float(), attn)
 
         # 2. Duration predictor regresses log(frames) of the MAS path (encoder detached)
         target_logw = torch.log(attn.sum(-1).clamp(min=1e-8)) * x_mask.squeeze(1)
@@ -71,7 +74,6 @@ class TinyTTS(nn.Module):
         dur_loss = ((logw.float() - target_logw) ** 2).sum() / x_mask.sum()
 
         # 3. Prior loss: aligned text means should already be a coarse mel
-        mu_y = torch.bmm(mu_x.float(), attn)
         prior_loss = (0.5 * ((y - mu_y) ** 2 + math.log(2 * math.pi)) * y_mask).sum() / (y_mask.sum() * y.size(1))
 
         # 4. Flow-matching loss on the decoder
