@@ -3,7 +3,7 @@ requires = ["setuptools>=61.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "tinytts"
+name = "chirrup"
 version = "1.1.0"
 description = "A small (~18M parameter) flow-matching text-to-speech model that trains on a 4 GB GPU"
 readme = "README.md"
@@ -24,4 +24,4 @@ dependencies = [
 dev = ["pytest"]
 
 [tool.setuptools.packages.find]
-include = ["tinytts*"]
+include = ["chirrup*"]

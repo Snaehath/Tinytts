@@ -8,8 +8,8 @@ from typing import Dict, Iterator, List, Sequence
 import torch
 from torch.utils.data import Dataset, Sampler
 
-from tinytts.audio import LOG_SILENCE
-from tinytts.text.tokenizer import PAD_ID
+from chirrup.audio import LOG_SILENCE
+from chirrup.text.tokenizer import PAD_ID
 
 
 class CachedTTSDataset(Dataset):

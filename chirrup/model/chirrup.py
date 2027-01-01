@@ -1,8 +1,8 @@
-"""TinyTTS acoustic model.
+"""Chirrup acoustic model.
 
 phonemes -> TextEncoder -> (h, mu) -> MAS alignment (training) / DurationPredictor (inference)
          -> length regulation -> MultiScaleAdapter -> FlowMatching decoder -> log-mel
-The vocoder lives outside the model (see tinytts.vocoder).
+The vocoder lives outside the model (see chirrup.vocoder).
 """
 
 import math
@@ -12,13 +12,13 @@ from typing import Optional
 import torch
 import torch.nn as nn
 
-from tinytts.audio import LOG_SILENCE
-from tinytts.config import ModelConfig
-from tinytts.model.alignment import gaussian_log_likelihood, monotonic_alignment_search
-from tinytts.model.duration import DurationPredictor, length_regulate
-from tinytts.model.encoder import TextEncoder
-from tinytts.model.flow import FlowMatching
-from tinytts.model.layers import MultiScaleAdapter
+from chirrup.audio import LOG_SILENCE
+from chirrup.config import ModelConfig
+from chirrup.model.alignment import gaussian_log_likelihood, monotonic_alignment_search
+from chirrup.model.duration import DurationPredictor, length_regulate
+from chirrup.model.encoder import TextEncoder
+from chirrup.model.flow import FlowMatching
+from chirrup.model.layers import MultiScaleAdapter
 
 
 @dataclass
@@ -34,7 +34,7 @@ def sequence_mask(lengths: torch.Tensor, max_len: Optional[int] = None) -> torch
     return (torch.arange(max_len, device=lengths.device)[None] < lengths[:, None]).unsqueeze(1).float()
 
 
-class TinyTTS(nn.Module):
+class Chirrup(nn.Module):
     def __init__(self, config: ModelConfig = ModelConfig()):
         super().__init__()
         self.config = c = config

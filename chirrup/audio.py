@@ -17,7 +17,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 import torchaudio
 
-from tinytts.config import AudioConfig
+from chirrup.config import AudioConfig
 
 LOG_SILENCE = math.log(AudioConfig.log_clip)  # log-mel value of digital silence
 

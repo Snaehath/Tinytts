@@ -1,9 +1,9 @@
-"""Train TinyTTS on the cache made by prepare_data.py.
+"""Train Chirrup on the cache made by prepare_data.py.
 
     python scripts/train.py --run outputs/run1 --max_steps 80000
 
 Safe to stop at any time: rerunning the same command resumes from <run>/last.pt.
-Writes <run>/tinytts.pt (fp16 EMA weights, the file used for inference) at every save.
+Writes <run>/chirrup.pt (fp16 EMA weights, the file used for inference) at every save.
 """
 
 import argparse
@@ -20,9 +20,9 @@ sys.path.insert(0, str(ROOT))
 import torch  # noqa: E402
 from torch.utils.data import DataLoader  # noqa: E402
 
-from tinytts.config import ModelConfig, TinyTTSConfig, TrainConfig  # noqa: E402
-from tinytts.data import CachedTTSDataset, FrameBucketSampler, collate, load_cache  # noqa: E402
-from tinytts.model import TinyTTS  # noqa: E402
+from chirrup.config import ModelConfig, ChirrupConfig, TrainConfig  # noqa: E402
+from chirrup.data import CachedTTSDataset, FrameBucketSampler, collate, load_cache  # noqa: E402
+from chirrup.model import Chirrup  # noqa: E402
 
 
 def pick_dtype(precision: str, device: torch.device) -> torch.dtype:
@@ -48,13 +48,13 @@ def ema_update(ema: torch.nn.Module, model: torch.nn.Module, decay: float):
         e.copy_(b)
 
 
-def release_payload(ema: TinyTTS, config: TinyTTSConfig, step: int) -> dict:
+def release_payload(ema: Chirrup, config: ChirrupConfig, step: int) -> dict:
     return {"config": config.to_dict(), "step": step,
             "model": {k: (v.half() if v.is_floating_point() and v.ndim > 0 else v) for k, v in ema.state_dict().items()}}
 
 
 @torch.no_grad()
-def validate(model: TinyTTS, loader, device, dtype) -> dict:
+def validate(model: Chirrup, loader, device, dtype) -> dict:
     model.eval()
     sums, n = {"total": 0.0, "flow": 0.0, "prior": 0.0, "duration": 0.0}, 0
     g = torch.random.get_rng_state()
@@ -101,8 +101,8 @@ def main():
     val_dl = DataLoader(val_ds, batch_sampler=FrameBucketSampler(val_ds.frame_lengths, tc.max_frames_per_batch,
                                                                  shuffle=False), collate_fn=collate)
 
-    config = TinyTTSConfig(model=ModelConfig())
-    model = TinyTTS(config.model).to(device)
+    config = ChirrupConfig(model=ModelConfig())
+    model = Chirrup(config.model).to(device)
     model.mel_mean.fill_(mel_mean)
     model.mel_std.fill_(mel_std)
     ema = copy.deepcopy(model).eval().requires_grad_(False)
@@ -133,7 +133,7 @@ def main():
                     "step": step, "epoch": epoch},
                    run / "last.tmp")
         (run / "last.tmp").replace(last)
-        torch.save(release_payload(ema, config, step), run / "tinytts.pt")
+        torch.save(release_payload(ema, config, step), run / "chirrup.pt")
 
     model.train()
     t0, acc, nacc = time.time(), {"total": 0.0, "flow": 0.0, "prior": 0.0, "duration": 0.0}, 0

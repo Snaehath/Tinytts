@@ -1,4 +1,4 @@
-# TinyTTS
+# Chirrup
 
 A small English text-to-speech model (18M parameters, 19 MB in 8-bit) that trains and runs on a
 4 GB GPU. It speaks in one neutral female voice, trained on the LJSpeech dataset.
@@ -17,10 +17,10 @@ audio; lower is better.
 | Audio | WER |
 |---|---|
 | Real recordings | 3.6% |
-| TinyTTS (`tinytts.pt`, 36.5 MB) | 5.2% |
-| TinyTTS 8-bit (`tinytts_int8.pt`, 18.7 MB) | 5.4% |
+| Chirrup (`chirrup.pt`, 36.5 MB) | 5.2% |
+| Chirrup 8-bit (`chirrup_int8.pt`, 18.7 MB) | 5.4% |
 
-TinyTTS scores use the default settings and are the mean of three seeds (`--seed 1000`, `5000`, `9000`).
+Chirrup scores use the default settings and are the mean of three seeds (`--seed 1000`, `5000`, `9000`).
 
 - Speed: about 25× faster than real time on an RTX 3050 Laptop GPU (real-time factor 0.04).
 - Training memory: 1.9 GB peak VRAM.
@@ -30,8 +30,8 @@ TinyTTS scores use the default settings and are the mean of three seeds (`--seed
 Requires Python 3.9+ and PyTorch 2.3+.
 
 ```bash
-git clone https://github.com/Snaehath/Tinytts.git
-cd Tinytts
+git clone https://github.com/Snaehath/chirrup.git
+cd chirrup
 pip install -r requirements.txt
 pip install -e .
 ```
@@ -43,17 +43,17 @@ build first:
 pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu128
 ```
 
-1. Download one model from the [v1.1.0 release](https://github.com/Snaehath/Tinytts/releases/tag/v1.1.0)
-   and save it as `checkpoints/tinytts.pt`. Both run at the same speed.
+1. Download one model from the [v1.1.0 release](https://github.com/Snaehath/chirrup/releases/tag/v1.1.0)
+   and save it as `checkpoints/chirrup.pt`. Both run at the same speed.
 
    ```bash
    mkdir checkpoints
 
    # Standard, 36.5 MB: best score
-   curl -L -o checkpoints/tinytts.pt https://github.com/Snaehath/Tinytts/releases/download/v1.1.0/tinytts.pt
+   curl -L -o checkpoints/chirrup.pt https://github.com/Snaehath/chirrup/releases/download/v1.1.0/chirrup.pt
 
    # Or 8-bit, 18.7 MB: smallest file
-   curl -L -o checkpoints/tinytts.pt https://github.com/Snaehath/Tinytts/releases/download/v1.1.0/tinytts_int8.pt
+   curl -L -o checkpoints/chirrup.pt https://github.com/Snaehath/chirrup/releases/download/v1.1.0/chirrup_int8.pt
    ```
 
 2. The vocoder (`BSC-LT/vocos-mel-22khz`) downloads from Hugging Face automatically on first use.
@@ -63,7 +63,7 @@ pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu128
 ### Command line
 
 ```bash
-python speak.py "Hello, this is TinyTTS."                 # writes outputs/generated/output.wav
+python speak.py "Hello, this is Chirrup."                 # writes outputs/generated/output.wav
 python speak.py "Hello there." -o hello.wav --play        # choose the file and play it
 python speak.py                                            # interactive mode
 ```
@@ -71,7 +71,7 @@ python speak.py                                            # interactive mode
 | Option | Default | Effect |
 |---|---|---|
 | `-o, --output` | `outputs/generated/output.wav` | Output WAV path |
-| `-c, --checkpoint` | `checkpoints/tinytts.pt` | Model file |
+| `-c, --checkpoint` | `checkpoints/chirrup.pt` | Model file |
 | `--steps` | 10 | Decoder steps. Fewer is faster; more than 10 rarely helps |
 | `--temperature` | 0.667 | Variation. Lower is steadier and flatter |
 | `--pace` | 1.0 | Speaking rate. Above 1 is slower |
@@ -82,10 +82,10 @@ python speak.py                                            # interactive mode
 ### Python
 
 ```python
-import tinytts
+import chirrup
 
-tts = tinytts.load_model()                    # or load_model("path/to/tinytts.pt", device="cpu")
-wav, sr = tts("Hello! This is TinyTTS.")      # wav is a 1-D float tensor, sr = 22050
+tts = chirrup.load_model()                    # or load_model("path/to/chirrup.pt", device="cpu")
+wav, sr = tts("Hello! This is Chirrup.")      # wav is a 1-D float tensor, sr = 22050
 tts.save("Good morning.", "morning.wav", pace=1.1, seed=0)
 ```
 
@@ -125,18 +125,18 @@ The input is normalised before synthesis:
 3. Evaluate and install the trained model.
 
    ```bash
-   python scripts/evaluate.py --checkpoint outputs/run1/tinytts.pt --ground_truth
-   cp outputs/run1/tinytts.pt checkpoints/tinytts.pt
+   python scripts/evaluate.py --checkpoint outputs/run1/chirrup.pt --ground_truth
+   cp outputs/run1/chirrup.pt checkpoints/chirrup.pt
 
    # Optional: 8-bit version, half the size
-   python scripts/export_int8.py outputs/run1/tinytts.pt checkpoints/tinytts_int8.pt
+   python scripts/export_int8.py outputs/run1/chirrup.pt checkpoints/chirrup_int8.pt
    ```
 
 Notes:
 - `--max_frames` (default 9000) caps the padded mel frames per batch and is the VRAM control. 9000 uses about 1.9 GB.
 - Training uses bf16 autocast (fp16 with gradient scaling on GPUs older than the RTX 30 series), EMA weights and length-bucketed batches.
 - Speed: about 12 steps/s on an RTX 5070, and 3 steps/s on an RTX 3050 Laptop GPU (1.2 when it overheats).
-- `outputs/<run>/tinytts.pt` holds the fp16 EMA weights used for inference.
+- `outputs/<run>/chirrup.pt` holds the fp16 EMA weights used for inference.
 - `outputs/<run>/last.pt` holds the full training state used to resume.
 
 Run the tests with `pytest tests`.
@@ -144,7 +144,7 @@ Run the tests with `pytest tests`.
 ## Project layout
 
 ```
-tinytts/
+chirrup/
   config.py        audio, model and training settings
   audio.py         audio I/O and the log-mel front end (matched to the Vocos vocoder)
   text/            text normaliser, inline tags, phoneme tokenizer

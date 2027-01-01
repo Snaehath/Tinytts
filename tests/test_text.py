@@ -1,6 +1,6 @@
-from tinytts.text import Pause, PhonemeTokenizer, Segment, clean_text, parse_tags
-from tinytts.text.normalizer import number_to_words
-from tinytts.text.tokenizer import BLANK_ID, BOS_ID, EOS_ID, VOCAB
+from chirrup.text import Pause, PhonemeTokenizer, Segment, clean_text, parse_tags
+from chirrup.text.normalizer import number_to_words
+from chirrup.text.tokenizer import BLANK_ID, BOS_ID, EOS_ID, VOCAB
 
 
 def test_numbers():
@@ -45,6 +45,10 @@ def test_g2p_roundtrip():
 
 
 def test_model_vocab_matches_tokenizer():
-    from tinytts.config import ModelConfig
+    from chirrup.config import ModelConfig
 
     assert ModelConfig().vocab_size == len(VOCAB)
+
+
+def test_says_its_own_name():
+    assert PhonemeTokenizer().phonemize("Chirrup") == ["CH", "IH1", "R", "AH0", "P"]

@@ -6,7 +6,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from tinytts.model.layers import ChannelLayerNorm, TimeEmbedding
+from chirrup.model.layers import ChannelLayerNorm, TimeEmbedding
 
 
 class FlowBlock(nn.Module):

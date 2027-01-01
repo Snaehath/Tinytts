@@ -16,11 +16,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+import g2p_en  # noqa: E402, F401  (before torch: pyarrow, if installed, can crash when loaded after it)
 import torch  # noqa: E402
 
-from tinytts.audio import MelExtractor, load_audio  # noqa: E402
-from tinytts.config import AudioConfig  # noqa: E402
-from tinytts.text import PhonemeTokenizer, clean_text  # noqa: E402
+from chirrup.audio import MelExtractor, load_audio  # noqa: E402
+from chirrup.config import AudioConfig  # noqa: E402
+from chirrup.text import PhonemeTokenizer, clean_text  # noqa: E402
 
 _tok = None
 _mel = None

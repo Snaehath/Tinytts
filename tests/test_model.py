@@ -1,13 +1,13 @@
 import numpy as np
 import torch
 
-from tinytts.audio import MelExtractor
-from tinytts.config import ModelConfig
-from tinytts.data import FrameBucketSampler, collate
-from tinytts.model import TinyTTS
-from tinytts.model.alignment import gaussian_log_likelihood, monotonic_alignment_search
-from tinytts.model.duration import length_regulate
-from tinytts.quantize import quantize_state, restore_state
+from chirrup.audio import MelExtractor
+from chirrup.config import ModelConfig
+from chirrup.data import FrameBucketSampler, collate
+from chirrup.model import Chirrup
+from chirrup.model.alignment import gaussian_log_likelihood, monotonic_alignment_search
+from chirrup.model.duration import length_regulate
+from chirrup.quantize import quantize_state, restore_state
 
 SMALL = ModelConfig(vocab_size=83, enc_dim=64, enc_layers=2, enc_heads=2, enc_ffn_dim=128, dur_channels=64,
                     flow_dim=64, flow_layers=4, flow_time_dim=32)
@@ -61,7 +61,7 @@ def test_mel_frames_match_vocoder_hop():
 
 def test_forward_backward_and_synthesize():
     torch.manual_seed(0)
-    model = TinyTTS(SMALL)
+    model = Chirrup(SMALL)
     batch = collate([(torch.randint(5, 83, (11,)), torch.randn(80, 40) - 5, "a"),
                      (torch.randint(5, 83, (7,)), torch.randn(80, 25) - 5, "b")])
     losses = model(batch["tokens"], batch["token_lengths"], batch["mel"], batch["mel_lengths"])
@@ -76,7 +76,7 @@ def test_forward_backward_and_synthesize():
 def test_padding_does_not_change_output():
     """Normalisation is per-frame, so a padded batch must give the same velocity as alone."""
     torch.manual_seed(0)
-    model = TinyTTS(SMALL).eval()
+    model = Chirrup(SMALL).eval()
     net = model.flow.net
     torch.nn.init.normal_(net.out_proj.weight, std=0.02)
     x, mu, cond = torch.randn(1, 80, 20), torch.randn(1, 80, 20), torch.randn(1, 64, 20)
@@ -97,10 +97,10 @@ def test_bucket_sampler_respects_budget():
 
 
 def test_int8_roundtrip():
-    state = TinyTTS(SMALL).state_dict()
+    state = Chirrup(SMALL).state_dict()
     packed = quantize_state(state)
     restored = restore_state(packed)
-    TinyTTS(SMALL).load_state_dict(restored)
+    Chirrup(SMALL).load_state_dict(restored)
     for name, w in state.items():
         if isinstance(packed[name], dict):
             assert packed[name]["int8"].dtype == torch.int8

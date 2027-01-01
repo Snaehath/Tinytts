@@ -1,4 +1,4 @@
-"""Configuration for TinyTTS.
+"""Configuration for Chirrup.
 
 All settings are plain dataclasses so they can be stored inside checkpoints
 (as dicts) and rebuilt exactly at load time.
@@ -26,7 +26,7 @@ class AudioConfig:
 class ModelConfig:
     """Default size: ~18M parameters (fits training on a 4 GB GPU)."""
 
-    vocab_size: int = 83  # len(tinytts.text.tokenizer.VOCAB)
+    vocab_size: int = 83  # len(chirrup.text.tokenizer.VOCAB)
     # Text encoder
     enc_dim: int = 256
     enc_layers: int = 6
@@ -65,7 +65,7 @@ class TrainConfig:
 
 
 @dataclass
-class TinyTTSConfig:
+class ChirrupConfig:
     audio: AudioConfig = field(default_factory=AudioConfig)
     model: ModelConfig = field(default_factory=ModelConfig)
 
@@ -73,7 +73,7 @@ class TinyTTSConfig:
         return {"audio": asdict(self.audio), "model": asdict(self.model)}
 
     @classmethod
-    def from_dict(cls, d: Dict[str, Any]) -> "TinyTTSConfig":
+    def from_dict(cls, d: Dict[str, Any]) -> "ChirrupConfig":
         model = dict(d.get("model", {}))
         for k in ("adapter_kernels", "flow_dilations"):
             if k in model:

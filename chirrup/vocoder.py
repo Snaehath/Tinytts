@@ -1,7 +1,7 @@
 """Vocos neural vocoder (80-band, 22.05 kHz), kept outside the acoustic model.
 
-The vocoder is not a submodule of TinyTTS, so its ~13.5M frozen weights are never
-written into TinyTTS checkpoints.
+The vocoder is not a submodule of Chirrup, so its ~13.5M frozen weights are never
+written into Chirrup checkpoints.
 """
 
 import torch

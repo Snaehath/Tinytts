@@ -1,9 +1,9 @@
 """High-level inference API.
 
-    import tinytts
-    tts = tinytts.load_model()                      # checkpoints/tinytts.pt
+    import chirrup
+    tts = chirrup.load_model()                      # checkpoints/chirrup.pt
     wav, sr = tts("Hello there. [pause] [slow] This part is slower.")
-    tinytts.synthesize("Hello!", "hello.wav")       # one-shot helper
+    chirrup.synthesize("Hello!", "hello.wav")       # one-shot helper
 """
 
 import re
@@ -12,14 +12,14 @@ from typing import List, Optional, Tuple, Union
 
 import torch
 
-from tinytts.audio import save_audio
-from tinytts.config import TinyTTSConfig
-from tinytts.model import TinyTTS
-from tinytts.quantize import restore_state
-from tinytts.text import Pause, PhonemeTokenizer, clean_text, parse_tags
-from tinytts.vocoder import Vocoder
+from chirrup.audio import save_audio
+from chirrup.config import ChirrupConfig
+from chirrup.model import Chirrup
+from chirrup.quantize import restore_state
+from chirrup.text import Pause, PhonemeTokenizer, clean_text, parse_tags
+from chirrup.vocoder import Vocoder
 
-DEFAULT_CHECKPOINT = Path(__file__).resolve().parent.parent / "checkpoints" / "tinytts.pt"
+DEFAULT_CHECKPOINT = Path(__file__).resolve().parent.parent / "checkpoints" / "chirrup.pt"
 SENTENCE_GAP_S = 0.15
 MAX_WORDS_PER_CHUNK = 35  # the model was trained on clips of <= ~11 s
 
@@ -50,14 +50,14 @@ class Synthesizer:
         path = Path(checkpoint) if checkpoint else DEFAULT_CHECKPOINT
         if not path.exists():
             raise FileNotFoundError(
-                f"No TinyTTS checkpoint at {path}. Train one with scripts/train.py "
-                "(it writes <run>/tinytts.pt) and copy it to checkpoints/tinytts.pt, or pass checkpoint=...")
+                f"No Chirrup checkpoint at {path}. Train one with scripts/train.py "
+                "(it writes <run>/chirrup.pt) and copy it to checkpoints/chirrup.pt, or pass checkpoint=...")
         self.device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
         ckpt = torch.load(path, map_location="cpu", weights_only=True)
         if "config" not in ckpt or "model" not in ckpt:
-            raise ValueError(f"{path} is not a TinyTTS v1 checkpoint (old A2.x checkpoints are incompatible).")
-        self.config = TinyTTSConfig.from_dict(ckpt["config"])
-        self.model = TinyTTS(self.config.model)
+            raise ValueError(f"{path} is not a Chirrup checkpoint.")
+        self.config = ChirrupConfig.from_dict(ckpt["config"])
+        self.model = Chirrup(self.config.model)
         self.model.load_state_dict(restore_state(ckpt["model"]))
         self.model.to(self.device).eval()
         self.vocoder = Vocoder().to(self.device)
@@ -83,7 +83,7 @@ class Synthesizer:
             torch.manual_seed(seed)
         parsed = parse_tags(text)
         if parsed.ignored:
-            print(f"[tinytts] ignoring unsupported tags: {' '.join(parsed.ignored)}")
+            print(f"[chirrup] ignoring unsupported tags: {' '.join(parsed.ignored)}")
         pieces: List[torch.Tensor] = []
         gap = torch.zeros(int(SENTENCE_GAP_S * self.sample_rate))
         for item in parsed.items:

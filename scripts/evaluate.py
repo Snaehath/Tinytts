@@ -1,7 +1,7 @@
 """Intelligibility benchmark: synthesize held-out sentences, transcribe with wav2vec2
 (torchaudio WAV2VEC2_ASR_BASE_960H) and report corpus WER / CER and speed.
 
-    python scripts/evaluate.py --checkpoint outputs/run1/tinytts.pt
+    python scripts/evaluate.py --checkpoint outputs/run1/chirrup.pt
     python scripts/evaluate.py --checkpoint ... --steps 4 8 16 --temperature 0.5 0.667
 """
 
@@ -18,8 +18,8 @@ sys.path.insert(0, str(ROOT))
 import torch  # noqa: E402
 import torchaudio  # noqa: E402
 
-from tinytts import load_model  # noqa: E402
-from tinytts.audio import load_audio, save_audio  # noqa: E402
+from chirrup import load_model  # noqa: E402
+from chirrup.audio import load_audio, save_audio  # noqa: E402
 
 
 def _words(s: str):

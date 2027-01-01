@@ -1,6 +1,6 @@
 """Convert a trained fp16 checkpoint into the smaller 8-bit release file.
 
-    python scripts/export_int8.py outputs/run1/tinytts.pt checkpoints/tinytts.pt
+    python scripts/export_int8.py outputs/run1/chirrup.pt checkpoints/chirrup.pt
 """
 
 import argparse
@@ -12,7 +12,7 @@ sys.path.insert(0, str(ROOT))
 
 import torch  # noqa: E402
 
-from tinytts.quantize import quantize_state, restore_state  # noqa: E402
+from chirrup.quantize import quantize_state, restore_state  # noqa: E402
 
 
 def main():

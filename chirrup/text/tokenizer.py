@@ -20,6 +20,10 @@ SYMBOL_TO_ID = {s: i for i, s in enumerate(VOCAB)}
 PAD_ID, BOS_ID, EOS_ID, UNK_ID, BLANK_ID = (SYMBOL_TO_ID[s] for s in (PAD, BOS, EOS, UNK, BLANK))
 
 
+# Words g2p_en gets wrong
+_PRONUNCIATIONS = {"chirrup": ["CH", "IH1", "R", "AH0", "P"]}
+
+
 class PhonemeTokenizer:
     """text -> phonemes (g2p_en) -> ids: <bos> _ p1 _ p2 _ ... _ <eos>."""
 
@@ -31,6 +35,7 @@ class PhonemeTokenizer:
             from g2p_en import G2p
 
             self._g2p = G2p()
+            self._g2p.cmu.update({word: [phonemes] for word, phonemes in _PRONUNCIATIONS.items()})
         return [p for p in self._g2p(text) if p.strip() or p == " "]
 
     @staticmethod

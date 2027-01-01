@@ -1,6 +1,6 @@
-"""TinyTTS command line.
+"""Chirrup command line.
 
-    python speak.py "Hello, this is TinyTTS."                 # -> outputs/generated/output.wav
+    python speak.py "Hello, this is Chirrup."                 # -> outputs/generated/output.wav
     python speak.py "Hello. [pause] [slow] Goodbye." -o bye.wav --play
     python speak.py                                            # interactive mode
 """
@@ -13,8 +13,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 
-from tinytts import load_model  # noqa: E402
-from tinytts.audio import save_audio  # noqa: E402
+from chirrup import load_model  # noqa: E402
+from chirrup.audio import save_audio  # noqa: E402
 
 
 def play(path: Path) -> None:
@@ -36,10 +36,10 @@ def play(path: Path) -> None:
 
 
 def main():
-    ap = argparse.ArgumentParser(description="TinyTTS text-to-speech")
+    ap = argparse.ArgumentParser(description="Chirrup text-to-speech")
     ap.add_argument("text", nargs="?", help="text to speak (omit for interactive mode)")
     ap.add_argument("-o", "--output", help="output .wav path")
-    ap.add_argument("-c", "--checkpoint", help="model checkpoint (default: checkpoints/tinytts.pt)")
+    ap.add_argument("-c", "--checkpoint", help="model checkpoint (default: checkpoints/chirrup.pt)")
     ap.add_argument("--steps", type=int, default=10, help="ODE steps (default 10)")
     ap.add_argument("--temperature", type=float, default=0.667, help="noise scale (default 0.667)")
     ap.add_argument("--pace", type=float, default=1.0, help=">1 slower, <1 faster")
@@ -49,7 +49,7 @@ def main():
     args = ap.parse_args()
 
     tts = load_model(args.checkpoint, args.device)
-    print(f"TinyTTS ready on {tts.device} ({tts.model.num_parameters() / 1e6:.1f}M params)")
+    print(f"Chirrup ready on {tts.device} ({tts.model.num_parameters() / 1e6:.1f}M params)")
     out_dir = ROOT / "outputs" / "generated"
 
     def run(text: str, out: Path):

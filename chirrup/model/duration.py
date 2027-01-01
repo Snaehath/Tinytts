@@ -3,7 +3,7 @@
 import torch
 import torch.nn as nn
 
-from tinytts.model.layers import ChannelLayerNorm
+from chirrup.model.layers import ChannelLayerNorm
 
 
 class DurationPredictor(nn.Module):
