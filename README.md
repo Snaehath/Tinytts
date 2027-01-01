@@ -30,8 +30,8 @@ Chirrup scores use the default settings and are the mean of three seeds (`--seed
 Requires Python 3.9+ and PyTorch 2.3+.
 
 ```bash
-git clone https://github.com/Snaehath/chirrup.git
-cd chirrup
+git clone https://github.com/Snaehath/chirrup-tts.git
+cd chirrup-tts
 pip install -r requirements.txt
 pip install -e .
 ```
@@ -43,17 +43,17 @@ build first:
 pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu128
 ```
 
-1. Download one model from the [v1.1.0 release](https://github.com/Snaehath/chirrup/releases/tag/v1.1.0)
+1. Download one model from the [v1.1.0 release](https://github.com/Snaehath/chirrup-tts/releases/tag/v1.1.0)
    and save it as `checkpoints/chirrup.pt`. Both run at the same speed.
 
    ```bash
    mkdir checkpoints
 
    # Standard, 36.5 MB: best score
-   curl -L -o checkpoints/chirrup.pt https://github.com/Snaehath/chirrup/releases/download/v1.1.0/chirrup.pt
+   curl -L -o checkpoints/chirrup.pt https://github.com/Snaehath/chirrup-tts/releases/download/v1.1.0/chirrup.pt
 
    # Or 8-bit, 18.7 MB: smallest file
-   curl -L -o checkpoints/chirrup.pt https://github.com/Snaehath/chirrup/releases/download/v1.1.0/chirrup_int8.pt
+   curl -L -o checkpoints/chirrup.pt https://github.com/Snaehath/chirrup-tts/releases/download/v1.1.0/chirrup_int8.pt
    ```
 
 2. The vocoder (`BSC-LT/vocos-mel-22khz`) downloads from Hugging Face automatically on first use.
